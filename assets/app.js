@@ -491,7 +491,7 @@ function renderApp() {
           <button class="icon-btn only-mobile" id="menu-btn" aria-label="เมนู">☰</button>
           <h2 id="view-title"></h2>
           <div class="topbar-actions">
-            <button class="btn ghost sm" id="api-btn">⚙️ ตั้งค่า AI</button>
+            ${isAdmin ? '<button class="btn ghost sm" id="api-btn">⚙️ ตั้งค่า AI (แอดมิน)</button>' : ''}
           </div>
         </header>
         ${announceHtml()}
@@ -501,7 +501,8 @@ function renderApp() {
 
   $$('.nav-item').forEach((b) => b.addEventListener('click', () => navigate(b.dataset.view)));
   $('#logout-btn').addEventListener('click', logout);
-  $('#api-btn').addEventListener('click', openLLMSettings);
+  const apiBtn = $('#api-btn');
+  if (apiBtn) apiBtn.addEventListener('click', openLLMSettings);
   $('#menu-btn').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
   renderView();
 }
@@ -535,12 +536,16 @@ function renderView() {
 /* ============================ LLM settings modal ============================ */
 
 function openLLMSettings() {
-  const llm = state.llm;
+  if (!state.user || state.user.role !== 'admin') {
+    toast('เฉพาะแอดมินเท่านั้นที่ตั้งค่า API key ได้', 'err');
+    return;
+  }
+  const llm = loadLLM(state.db);
   const prov = PROVIDERS[llm.provider] || PROVIDERS.freeai;
   openModal(`
-    <div class="modal-head"><h3>ตั้งค่าการเชื่อมต่อ AI</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-head"><h3>ตั้งค่า API Key ของแอดมิน</h3><button class="icon-btn" data-close>✕</button></div>
     <div class="modal-body">
-      <p class="hint" style="margin-bottom:14px">คีย์ถูกเก็บใน localStorage ของเบราว์เซอร์คุณเท่านั้น และส่งตรงไปยังผู้ให้บริการที่เลือก — ต้องใช้คีย์ของคุณเอง (BYOK)</p>
+      <p class="hint" style="margin-bottom:14px">🔒 P0: คีย์นี้เป็นของแอดมินและใช้สำหรับทุกคนในระบบ สมาชิกไม่สามารถดูหรือเปลี่ยนได้ ค่าถูกเก็บในพร็อพเฉพาะแอดมินของเบราว์เซอร์นี้</p>
       <label class="field"><span>ผู้ให้บริการ</span>
         <select id="llm-provider">
           ${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${k === llm.provider ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}
@@ -577,19 +582,24 @@ function openLLMSettings() {
     });
     $$('[data-close]', m).forEach((b) => b.addEventListener('click', closeModal));
     $('#llm-save', m).addEventListener('click', () => {
+      if (!state.user || state.user.role !== 'admin') {
+        toast('เฉพาะแอดมินเท่านั้นที่ตั้งค่า API key ได้', 'err');
+        closeModal();
+        return;
+      }
       const provider = providerSel.value;
       const p = PROVIDERS[provider];
-      state.llm = {
+      saveLLM(state.db, {
         provider,
         model: $('#llm-model', m).value.trim() || p.defaultModel,
         baseUrl: $('#llm-base', m).value.trim(),
         apiKey: $('#llm-key', m).value.trim()
-      };
-      saveLLM(state.llm);
+      });
+      state.llm = loadLLM(state.db);
       closeModal();
-      toast('บันทึกการตั้งค่าแล้ว', 'ok');
+      toast('บันทึก API Key ของแอดมินแล้ว (ใช้กับทุกคนในระบบ)', 'ok');
       updateModelBadge();
-      if (state.view === 'profile') renderView();
+      renderView();
     });
   });
 }
@@ -927,9 +937,10 @@ async function onSend(e) {
   if (!input) return;
   const text = input.value.trim();
   if (!text) return;
+  state.llm = loadLLM(state.db);
   if (!state.llm.apiKey) {
-    toast('กรุณาตั้งค่า API key ก่อนใช้งาน', 'warn');
-    openLLMSettings();
+    toast(state.user.role === 'admin' ? 'กรุณาตั้งค่า API key ของแอดมินก่อนใช้งาน' : 'แอดมินยังไม่ได้ตั้งค่า API key', 'warn');
+    if (state.user.role === 'admin') openLLMSettings();
     return;
   }
   let chat = currentChat();
@@ -977,11 +988,12 @@ async function onSend(e) {
       const history = buildHistory(chat.messages);
       acc = '';
       let lastPaint = 0;
+      const llm = loadLLM(state.db);
       for await (const chunk of streamChat({
-        provider: state.llm.provider,
-        apiKey: state.llm.apiKey,
-        baseUrl: state.llm.baseUrl,
-        model: state.llm.model,
+        provider: llm.provider,
+        apiKey: llm.apiKey,
+        baseUrl: llm.baseUrl,
+        model: llm.model,
         system,
         messages: history,
         signal: controller.signal
@@ -1549,8 +1561,10 @@ function renderProfile() {
           </div>
           <div class="card">
             <h3>การเชื่อมต่อ AI</h3>
-            <p class="hint" style="margin-bottom:12px">ผู้ให้บริการ: ${esc(providerLabel())} · โมเดล: ${esc(state.llm.model)} · ${state.llm.apiKey ? 'มีคีย์แล้ว' : 'ยังไม่มีคีย์'}</p>
-            <button class="btn ghost" id="pf-api">ตั้งค่า API</button>
+            ${u.role === 'admin'
+              ? `<p class="hint" style="margin-bottom:12px">🔒 API Key ของแอดมิน (ใช้กับทุกคน): ${esc(providerLabel())} · ${esc(state.llm.model)} · ${state.llm.apiKey ? 'มีคีย์แล้ว' : 'ยังไม่มีคีย์'}</p>
+                 <button class="btn ghost" id="pf-api">ตั้งค่า API Key ของแอดมิน</button>`
+              : `<p class="hint" style="margin-bottom:12px">การเชื่อมต่อ AI ถูกกำหนดโดยแอดมินของระบบ (${esc(providerLabel())} · ${esc(state.llm.model)}) — สมาชิกไม่สามารถดูหรือเปลี่ยน API key ได้</p>`}
           </div>
           ${canInvite(u) ? `<div class="card">
             <h3>🔗 เชิญเพื่อน</h3>
@@ -1588,7 +1602,8 @@ function renderProfile() {
     toast('บันทึกโปรไฟล์แล้ว', 'ok');
   });
 
-  $('#pf-api', view).addEventListener('click', openLLMSettings);
+  const pfApi = $('#pf-api', view);
+  if (pfApi) pfApi.addEventListener('click', openLLMSettings);
   const pfInvite = $('#pf-invite', view);
   if (pfInvite) pfInvite.addEventListener('click', () => navigate('invite'));
 
@@ -1689,6 +1704,11 @@ function renderAdmin() {
           <label class="field"><span>ชื่อเว็บ</span><input id="set-name" maxlength="40" value="${esc(s.siteName || 'Agent Studio')}"></label>
           <label class="field"><span>คำโปรยหน้าแรก (tagline)</span><textarea id="set-tagline" rows="2" maxlength="240">${esc(s.tagline || '')}</textarea></label>
           <label class="field"><span>ประกาศถึงทุกคน (เว้นว่าง = ไม่แสดง)</span><textarea id="set-announce" rows="2" maxlength="240" placeholder="เช่น ประกาศอัปเดตเว็บ...">${esc(s.announcement || '')}</textarea></label>
+          <div class="settings-block" style="margin-bottom:16px">
+            <h4>🔒 API Key ของแอดมิน (P0 — ใช้สำหรับทุกคน)</h4>
+            <p class="hint" style="margin-bottom:10px">ผู้ให้บริการ: ${esc(providerLabel())} · โมเดล: ${esc(state.llm.model)} · ${state.llm.apiKey ? 'มีคีย์แล้ว' : 'ยังไม่มีคีย์'} · สมาชิกไม่สามารถดูหรือเปลี่ยนคีย์นี้ได้</p>
+            <button type="button" class="btn ghost" id="set-llm">ตั้งค่า API Key ของแอดมิน</button>
+          </div>
           <div class="settings-grid">
             <div class="settings-block">
               <h4>การสมัครสมาชิก</h4>
@@ -1746,6 +1766,8 @@ function renderAdmin() {
     if (goInvite) goInvite.addEventListener('click', () => navigate('invite'));
     bindInviteActions(view, renderAdmin);
   } else {
+    const setLlm = $('#set-llm', view);
+    if (setLlm) setLlm.addEventListener('click', openLLMSettings);
     $('#set-save', view).addEventListener('click', () => {
       if (state.user.role !== 'admin') { toast('เฉพาะแอดมินเท่านั้น', 'err'); return; }
       s.siteName = $('#set-name', view).value.trim() || 'Agent Studio';
@@ -1794,6 +1816,7 @@ function openResetPwModal(user) {
 
 function init() {
   state.db = getDB();
+  state.llm = loadLLM(state.db);
   state.inviteCode = readInviteParam();
   try { state.chat.skillId = localStorage.getItem('agentstudio_skill_v1') || null; } catch { /* ignore */ }
   const sess = getSession();

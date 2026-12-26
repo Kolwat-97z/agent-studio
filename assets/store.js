@@ -1,7 +1,6 @@
 // Agent Studio — local storage layer (demo mode, browser-only)
 const DB_KEY = 'agentstudio_db_v1';
 const SESSION_KEY = 'agentstudio_session_v1';
-const LLM_KEY = 'agentstudio_llm_v1';
 
 export function uid() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
@@ -178,17 +177,27 @@ export function clearSession() {
 
 export const DEFAULT_FREEAI_KEY = 'fai_h-SbPfiK3kaCUoEfU7BLfx1sH1ygDH1F';
 
-export function loadLLM() {
-  const def = { provider: 'freeai', apiKey: DEFAULT_FREEAI_KEY, baseUrl: '', model: 'auto/coding:free' };
+export const DEFAULT_LLM = {
+  provider: 'freeai',
+  apiKey: DEFAULT_FREEAI_KEY,
+  baseUrl: '',
+  model: 'auto/coding:free'
+};
+
+// P0: API key ถูกเก็บในพร็อพของแอดมิน (state.db.settings.llm) เท่านั้น
+// สมาชิกไม่มีช่องตั้งค่า และทุกคำขอจะอ่านค่าจากที่นี่เสมอ
+export function loadLLM(db) {
   try {
-    return Object.assign(def, JSON.parse(localStorage.getItem(LLM_KEY) || '{}'));
+    return Object.assign({}, DEFAULT_LLM, (db && db.settings && db.settings.llm) || {});
   } catch {
-    return def;
+    return { ...DEFAULT_LLM };
   }
 }
 
-export function saveLLM(v) {
-  localStorage.setItem(LLM_KEY, JSON.stringify(v));
+export function saveLLM(db, v) {
+  if (!db || !db.settings) return;
+  db.settings.llm = Object.assign({}, DEFAULT_LLM, v || {});
+  saveDB(db);
 }
 
 /* ---------- invite links ---------- */
