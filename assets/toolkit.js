@@ -466,7 +466,11 @@ export const TOOLKIT = [
       { name: 'PortSwigger Academy', desc: 'คอร์ส web security ฟรี + lab', link: 'https://portswigger.net/web-security', cmds: [] },
       { name: 'OWASP WSTG', desc: 'คู่มือทดสอบความปลอดภัยเว็บ', link: 'https://owasp.org/www-project-web-security-testing-guide/', cmds: [] },
       { name: 'TryHackMe', desc: 'lab เรียนแบบมี guided path', link: 'https://tryhackme.com/', cmds: [] },
-      { name: 'Hack The Box', desc: 'lab/CTF สำหรับฝึกจริง', link: 'https://www.hackthebox.com/', cmds: [] }
+      { name: 'Hack The Box', desc: 'lab/CTF สำหรับฝึกจริง', link: 'https://www.hackthebox.com/', cmds: [] },
+      { name: 'GoJelly (Mixboard)', desc: 'AI infinite canvas สำหรับระดมความคิดและจัดระเบียบไอเดีย', link: 'https://gojelly.ai/', cmds: [] },
+      { name: 'HackingTool', desc: 'รวมเครื่องมือ pentest/hacking แบบ all-in-one menu', link: 'https://github.com/Z4nzu/hackingtool', cmds: [] },
+      { name: 'toolss', desc: 'สคริปต์ติดตั้งเครื่องมือบน Termux (Android) อัตโนมัติ', link: 'https://github.com/AnonHackerr/toolss', cmds: [] },
+      { name: 'fikrado.py', desc: 'ชุดสคริปต์ทดสอบบัญชี Facebook — ใช้เฉพาะบัญชีของตนหรือ lab ที่ได้รับอนุญาตเท่านั้น', link: 'https://github.com/fikrado/fikrado.py', cmds: [] }
     ]
   }
 ];
