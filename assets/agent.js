@@ -1,5 +1,20 @@
 // LLM provider streaming clients (BYOK — key never leaves the browser except to the chosen provider)
 export const PROVIDERS = {
+  freeai: {
+    label: 'FreeAI (ฟรี)',
+    base: 'https://www.freeai.com/api/v1',
+    defaultModel: 'auto/coding:free',
+    models: [
+      'auto/coding:free',
+      'auto/chat:free',
+      'auto/reasoning:free',
+      'cheaperinference/nemotron-3.5-lightning-free',
+      'cheaperinference/glyph-cluster',
+      'cheaperinference/beam-contributor',
+      'cheaperinference/flint-v1.1',
+      'cheaperinference/toolcall'
+    ]
+  },
   openrouter: {
     label: 'OpenRouter',
     base: 'https://openrouter.ai/api/v1',

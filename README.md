@@ -17,7 +17,7 @@
 | แชทเอเจนต์ | เลือกสกิล + โมเดล, streaming คำตอบ, เก็บประวัติแชท, markdown + code block |
 | รันโค้ด | JavaScript runner (console.log จับผลลัพธ์) และ HTML preview — รันใน `<iframe sandbox="allow-scripts">` แยก origin |
 | รันโค้ดจากคำตอบ | ปุ่ม **▶ รัน** บน code block ภาษา JS ในข้อความของเอเจนต์ กดแล้วเห็นผลลัพธ์ใต้บล็อกทันที |
-| ตั้งค่า AI (BYOK) | OpenRouter / OpenAI-compatible / Google Gemini / Anthropic — คีย์เก็บใน `localStorage` ของผู้ใช้ ส่งตรงไปผู้ให้บริการ |
+| ตั้งค่า AI (BYOK) | FreeAI (ฟรี, ค่าเริ่มต้น) / OpenRouter / OpenAI-compatible / Google Gemini / Anthropic — คีย์เก็บใน `localStorage` ของผู้ใช้ ส่งตรงไปผู้ให้บริการ |
 | ธีม | **ดำ–ขาว–แดง** (`#0a0a0c` / `#f5f5f7` / `#e53935`) — เปลี่ยนได้ที่ตัวแปร `:root` ใน `assets/styles.css` |
 
 ## เรื่อง "ไม่มีการกรอง"
@@ -45,7 +45,7 @@
 index.html            shell หน้าเว็บ + ฟอนต์
 assets/styles.css     ธีมดำ-ขาว-แดง + responsive
 assets/store.js       localStorage DB, PBKDF2, session, ค่าเริ่มต้น, ระบบลิงก์เชิญ
-assets/agent.js       streaming client ของ 4 ผู้ให้บริการ
+assets/agent.js       streaming client ของ 5 ผู้ให้บริการ (รวม FreeAI)
 assets/markdown.js    markdown renderer + code block + ปุ่มรัน
 assets/sandbox.js     ตัวรัน JS/HTML ใน iframe sandbox
 assets/toolkit.js     ข้อมูลเครื่องมือ Pentest 63 รายการ (คำสั่ง + ลิงก์)
@@ -59,7 +59,7 @@ assets/app.js         UI logic ทั้งหมด (landing, auth, chat, toolk
 - สิทธิ์แอดมินเป็นเพียง client-side — ใครแก้ JS ในเบราว์เซอร์ตัวเองก็ข้ามได้ เหมาะกับเดโม/ใช้ส่วนตัว
 - อย่าใช้เก็บข้อมูลอ่อนไหวหรือรหัสผ่านจริง
 - อยากได้ระบบหลายผู้ใช้จริง: ต่อ backend เช่น **Supabase** (auth + Postgres + RLS) หรือ Firebase แล้วสลับ `store.js` ให้เรียก API แทน localStorage — โครงสร้าง UI ใช้ต่อได้เลย
-- คีย์ API อยู่ในเบราว์เซอร์ผู้ใช้ (BYOK) — อย่าใส่คีย์ส่วนตัวลงในโค้ดหรือ repo
+- คีย์ API อยู่ในเบราว์เซอร์ผู้ใช้ (BYOK) — **คีย์ FreeAI ที่ตั้งเป็นค่าเริ่มต้นถูกฝังใน `assets/store.js` ซึ่งเป็นซอร์สสาธารณะบน GitHub Pages ใครก็เห็นได้** ถ้าไม่ต้องการให้ใช้ร่วมกันแบบสาธารณะ ให้ลบคีย์ออกจาก `loadLLM()` หรือจำกัดโควตา/rotated คีย์
 
 ## ความเป็นส่วนตัว
 

@@ -1,7 +1,7 @@
 // Agent Studio — app logic (vanilla JS, no build step)
 import {
   uid, hashPassword, verifyPassword, getDB, saveDB,
-  setSession, getSession, clearSession, loadLLM, saveLLM,
+  setSession, getSession, clearSession, loadLLM, saveLLM, DEFAULT_FREEAI_KEY,
   createInvite, inviteStatus, validateInvite, consumeInvite
 } from './store.js';
 import { renderMarkdown, escapeHtml } from './markdown.js';
@@ -208,7 +208,7 @@ function renderLanding() {
   document.title = name;
 
   const features = [
-    { icon: '💬', title: 'แชทสตรีมมิ่ง', desc: 'คุยกับโมเดลแบบ streaming พร้อมประวัติแชท — รองรับ OpenRouter, OpenAI-compatible, Gemini และ Anthropic' },
+    { icon: '💬', title: 'แชทสตรีมมิ่ง', desc: 'คุยกับโมเดลแบบ streaming พร้อมประวัติแชท — รองรับ FreeAI, OpenRouter, OpenAI-compatible, Gemini และ Anthropic' },
     { icon: '🧩', title: 'สกิล / persona ของคุณเอง', desc: 'system prompt อิสระ สร้าง แก้ไข เก็บเป็นสกิลส่วนตัวหรือสาธารณะ — เปลี่ยนบุคลิก/หน้าที่ของเอเจนต์ได้ทุกเมื่อ' },
     { icon: '🛠️', title: `Pentest Toolkit (${toolCount}+ tools)`, desc: 'cheat sheet คำสั่งพร้อมคัดลอก — nmap, ffuf, nuclei, sqlmap, impacket, BloodHound, trivy ฯลฯ พร้อมปุ่มให้ AI อธิบายต่อ' },
     { icon: '▶️', title: 'รันโค้ดในแซนด์บ็อกซ์', desc: 'JavaScript console และ HTML preview ใน iframe แยก origin — รันโค้ดจากคำตอบของเอเจนต์ได้ในคลิกเดียว' },
@@ -284,7 +284,7 @@ function renderLanding() {
           <p class="land-sub">เว็บนี้เป็นไคลเอนต์ล้วน — ไม่มีตัวกรองคำตอบ ไม่มี prompt สำเร็จรูปที่บังคับทิศทางโมเดล และไม่มีใครอยู่ระหว่างคุณกับผู้ให้บริการ</p>
           <div class="feature-grid three">
             <div class="feature-card"><span class="feature-ico">✍️</span><h3>system prompt เป็นของคุณ</h3><p>ไม่มีชุด prompt ฝังมากับเว็บ — สกิลทุกอันคือข้อความที่คุณเขียนเอง แก้ได้ตลอดเวลา</p></div>
-            <div class="feature-card"><span class="feature-ico">🔀</span><h3>เลือกโมเดลเอง</h3><p>สลับผู้ให้บริการ/โมเดลได้ทุกเมื่อ รวมถึงโมเดล open-weight ผ่าน OpenRouter — พิมพ์ชื่อโมเดลอะไรก็ได้</p></div>
+            <div class="feature-card"><span class="feature-ico">🔀</span><h3>เลือกโมเดลเอง</h3><p>สลับผู้ให้บริการ/โมเดลได้ทุกเมื่อ — ค่าเริ่มต้นใช้ FreeAI ฟรี หรือจะใส่คีย์ OpenRouter/ผู้ให้บริการอื่นเองก็ได้ และพิมพ์ชื่อโมเดลเองได้</p></div>
             <div class="feature-card"><span class="feature-ico">🚫</span><h3>ไม่ผ่านเซิร์ฟเวอร์เรา</h3><p>ข้อความส่งตรงจากเบราว์เซอร์ไปยังผู้ให้บริการที่คุณเลือก ไม่มี backend ให้เก็บ log</p></div>
           </div>
           <p class="hint small center">สิ่งที่โมเดลตอบขึ้นอยู่กับผู้ให้บริการและ system prompt ของคุณ — ตัวเว็บไม่เพิ่มตัวกรองและไม่แก้คำตอบ</p>
@@ -298,7 +298,7 @@ function renderLanding() {
             <details><summary>ต้องสมัครสมาชิกไหม?</summary><p>ต้องมีบัญชี (เก็บใน localStorage ของเบราว์เซอร์นี้) เพื่อเก็บประวัติแชทและสกิล — บัญชีแรกที่สร้างจะเป็นแอดมินของเว็บอัตโนมัติ</p></details>
             <details><summary>ชวนเพื่อนยังไง?</summary><p>ไปที่เมนู “เชิญเพื่อน” แล้วกดสร้างลิงก์เชิญ (กำหนดจำนวนครั้งที่ใช้ได้และวันหมดอายุ) จากนั้นส่งลิงก์ให้เพื่อน — เมื่อเพื่อนเปิดลิงก์จะสมัครผ่านหน้าสมัครได้ทันที แอดมินสามารถบังคับให้สมัครได้เฉพาะผู้มีลิงก์เชิญได้ในหน้า “จัดการระบบ”</p></details>
             <details><summary>ข้อมูลของฉันอยู่ที่ไหน?</summary><p>อยู่ในเบราว์เซอร์เครื่องนี้ทั้งหมด ไม่มีเซิร์ฟเวอร์ ไม่ sync ข้ามอุปกรณ์ — ล้างข้อมูลเว็บเมื่อไหร่ก็หายไป</p></details>
-            <details><summary>ใช้โมเดลอะไรได้บ้าง?</summary><p>OpenRouter, OpenAI-compatible (รวม local endpoint), Google Gemini และ Anthropic — ใส่ API key ของคุณเองในหน้า “ตั้งค่า AI”</p></details>
+            <details><summary>ใช้โมเดลอะไรได้บ้าง?</summary><p>FreeAI (ฟรี), OpenRouter, OpenAI-compatible (รวม local endpoint), Google Gemini และ Anthropic — ใส่ API key ของคุณเองในหน้า “ตั้งค่า AI”</p></details>
             <details><summary>“ไม่มีการกรอง” หมายถึงอะไร?</summary><p>ตัวเว็บไม่มีการกรองหรือแก้ไขคำตอบ และไม่มี prompt สำเร็จรูปที่บังคับให้โมเดลพูด/ไม่พูด — แต่โมเดลแต่ละตัวก็มีนโยบายของผู้ให้บริการอยู่แล้ว คุณเลือกโมเดลและเขียน system prompt ได้เองเต็มที่</p></details>
             <details><summary>รันโค้ดปลอดภัยไหม?</summary><p>โค้ดรันใน &lt;iframe sandbox="allow-scripts"&gt; ซึ่งแยก origin จากหน้าเว็บ — เข้าถึงข้อมูล/คุกกี้ของหน้าเว็บนี้ไม่ได้ และมี timeout 6 วินาที</p></details>
             <details><summary>เอาไปใช้เองยังไง?</summary><p>โค้ดอยู่บน GitHub repo เดียวกัน — fork หรือ clone แล้วเปิด GitHub Pages ได้ทันที เปลี่ยนชื่อเว็บได้ในหน้า “จัดการระบบ”</p></details>
@@ -540,7 +540,7 @@ function renderView() {
 
 function openLLMSettings() {
   const llm = state.llm;
-  const prov = PROVIDERS[llm.provider] || PROVIDERS.openrouter;
+  const prov = PROVIDERS[llm.provider] || PROVIDERS.freeai;
   openModal(`
     <div class="modal-head"><h3>ตั้งค่าการเชื่อมต่อ AI</h3><button class="icon-btn" data-close>✕</button></div>
     <div class="modal-body">
@@ -558,7 +558,7 @@ function openLLMSettings() {
         <input id="llm-base" value="${esc(llm.baseUrl)}" placeholder="${esc(prov.base)}" autocomplete="off">
       </label>
       <label class="field"><span>API Key</span>
-        <input id="llm-key" type="password" value="${esc(llm.apiKey)}" placeholder="sk-..." autocomplete="off">
+        <input id="llm-key" type="password" value="${esc(llm.apiKey)}" placeholder="fai_... หรือ sk-..." autocomplete="off">
       </label>
     </div>
     <div class="modal-foot">
@@ -575,6 +575,9 @@ function openLLMSettings() {
       baseInput.placeholder = p.base;
       dl.innerHTML = p.models.map((x) => `<option value="${esc(x)}"></option>`).join('');
       modelInput.value = p.defaultModel;
+      const keyInput = $('#llm-key', m);
+      if (providerSel.value === 'freeai') keyInput.value = DEFAULT_FREEAI_KEY;
+      else if (keyInput.value === DEFAULT_FREEAI_KEY) keyInput.value = '';
     });
     $$('[data-close]', m).forEach((b) => b.addEventListener('click', closeModal));
     $('#llm-save', m).addEventListener('click', () => {

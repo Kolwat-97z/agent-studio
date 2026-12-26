@@ -171,8 +171,10 @@ export function clearSession() {
   localStorage.removeItem(SESSION_KEY);
 }
 
+export const DEFAULT_FREEAI_KEY = 'fai_h-SbPfiK3kaCUoEfU7BLfx1sH1ygDH1F';
+
 export function loadLLM() {
-  const def = { provider: 'openrouter', apiKey: '', baseUrl: '', model: 'google/gemini-2.5-flash' };
+  const def = { provider: 'freeai', apiKey: DEFAULT_FREEAI_KEY, baseUrl: '', model: 'auto/coding:free' };
   try {
     return Object.assign(def, JSON.parse(localStorage.getItem(LLM_KEY) || '{}'));
   } catch {
