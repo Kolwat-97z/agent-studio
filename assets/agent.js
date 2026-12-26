@@ -18,8 +18,19 @@ export const PROVIDERS = {
   openrouter: {
     label: 'OpenRouter',
     base: 'https://openrouter.ai/api/v1',
-    defaultModel: 'google/gemini-2.5-flash',
-    models: ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-chat', 'mistralai/mistral-nemo', 'nousresearch/hermes-3-llama-3.1-405b']
+    defaultModel: 'nvidia/nemotron-3.5-lightning:free',
+    models: [
+      'nvidia/nemotron-3.5-lightning:free',
+      'z-ai/glm-5.3:free',
+      'google/gemma-4-31b-it:free',
+      'google/gemma-4-26b-a4b-it:free',
+      'liquid/lfm-3-1.7b:free',
+      'google/gemini-2.5-flash-lite',
+      'openai/gpt-4o-mini',
+      'deepseek/deepseek-chat',
+      'meta-llama/llama-3.3-70b-instruct',
+      'mistralai/mistral-nemo'
+    ]
   },
   openai: {
     label: 'OpenAI-compatible',
