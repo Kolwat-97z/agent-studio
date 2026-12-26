@@ -61,7 +61,10 @@ const state = {
   authMode: 'login',
   inviteCode: null,
   llm: loadLLM(),
-  chat: { currentId: null, skillId: null, sending: false, controller: null },
+  chat: {
+    currentId: null, skillId: null, sending: false, controller: null,
+    autoAgent: (() => { try { return localStorage.getItem('agentstudio_autoagent_v1') === '1'; } catch { return false; } })()
+  },
   runner: { mode: 'js', code: { js: SAMPLE_JS, html: SAMPLE_HTML } },
   toolkit: { q: '', cat: 'all' },
   pendingPrompt: null,
@@ -651,6 +654,21 @@ function msgHtml(m) {
       <div class="msg-body"><p>${esc(m.content).replace(/\n/g, '<br>')}</p></div>
     </div>`;
   }
+  if (m.role === 'tool') {
+    const logs = (m.logs || []).map((l) => `<div class="run-line ${esc(l.level || 'log')}">${esc(l.text)}</div>`).join('');
+    return `<div class="msg tool">
+      <div class="msg-role">🖥️ แซนด์บ็อกซ์</div>
+      <div class="msg-body">
+        <div class="codeblock" data-code="${encodeURIComponent(m.code || '')}">
+          <div class="cb-head"><span class="cb-lang">js</span><span class="cb-actions"><button type="button" class="cb-btn" data-copy>คัดลอก</button></span></div>
+          <pre><code>${esc(m.code || '')}</code></pre>
+        </div>
+        <div class="tool-output">${logs || '<div class="run-line muted">(ไม่มี output)</div>'}
+          <div class="run-line ${m.ok ? 'ok' : 'error'}">${m.ok ? '✓ รันเสร็จ' : '✗ ' + esc(m.error || 'error')}</div>
+        </div>
+      </div>
+    </div>`;
+  }
   return `<div class="msg assistant">
     <div class="msg-role">⚡ เอเจนต์</div>
     <div class="msg-body">${renderMarkdown(m.content)}</div>
@@ -679,7 +697,6 @@ function renderMessages() {
 function appendStreamingBubble() {
   const box = document.getElementById('messages');
   if (!box) return;
-  box.innerHTML = '';
   const div = document.createElement('div');
   div.className = 'msg assistant streaming';
   div.innerHTML = '<div class="msg-role">⚡ เอเจนต์</div><div class="msg-body" id="streaming-body"><span class="cursor"></span></div>';
@@ -728,6 +745,10 @@ function renderChat() {
               ${skills.map((s) => `<option value="${s.id}" ${s.id === selectedSkill ? 'selected' : ''}>${esc(s.icon)} ${esc(s.name)}${s.isGlobal ? '' : ' (ส่วนตัว)'}</option>`).join('')}
             </select>
           </label>
+          <label class="auto-toggle" title="ให้ AI รันโค้ด JavaScript ในแซนด์บ็อกซ์และอ่านผลลัพธ์เองอัตโนมัติ (สูงสุด 5 รอบ)">
+            <input type="checkbox" id="auto-agent" ${state.chat.autoAgent ? 'checked' : ''}>
+            <span>🤖 Auto Agent</span>
+          </label>
           <span class="model-badge" id="model-badge">${esc(providerLabel())} · ${esc(state.llm.model)}</span>
         </div>
         <div class="messages" id="messages"></div>
@@ -768,6 +789,12 @@ function renderChat() {
   $('#skill-select').addEventListener('change', (e) => {
     state.chat.skillId = e.target.value || null;
     try { localStorage.setItem('agentstudio_skill_v1', state.chat.skillId || ''); } catch { /* ignore */ }
+  });
+
+  $('#auto-agent').addEventListener('change', (e) => {
+    state.chat.autoAgent = e.target.checked;
+    try { localStorage.setItem('agentstudio_autoagent_v1', state.chat.autoAgent ? '1' : '0'); } catch { /* ignore */ }
+    toast(state.chat.autoAgent ? 'เปิดโหมด Auto Agent — AI รันโค้ดในแซนด์บ็อกซ์ได้เอง' : 'ปิดโหมด Auto Agent', 'ok');
   });
 
   $('#composer').addEventListener('submit', onSend);
@@ -853,6 +880,53 @@ async function runInline(block, code) {
   block.scrollIntoView({ block: 'nearest' });
 }
 
+const AUTO_AGENT_PROMPT = [
+  'You are an autonomous coding agent with access to a JavaScript sandbox.',
+  'When you need to compute, verify, test or demonstrate code, output a single fenced code block tagged js, e.g.',
+  '```js',
+  'console.log(2 + 2);',
+  '```',
+  'The app executes the block automatically in a sandboxed iframe and sends the console output back to you in the next message. Then continue until the task is done and give the final answer as normal text.',
+  'Sandbox limits: JavaScript only (no DOM, no network/fetch, no Node.js APIs, no imports), output via console.log, 6 second timeout, max 5 automatic runs per turn.',
+  'After you receive the sandbox output, summarize the final answer in plain text without another code block unless the user asked for code.',
+  'If no code execution is needed, just answer directly.'
+].join('\n');
+
+const MAX_AUTO_STEPS = 5;
+
+function extractJsBlocks(text) {
+  const out = [];
+  const re = /```(?:js|javascript|mjs)[ \t]*\n([\s\S]*?)```/gi;
+  let m;
+  while ((m = re.exec(String(text || '')))) {
+    const code = m[1].trim();
+    if (code) out.push(code);
+  }
+  return out;
+}
+
+function formatSandboxResult(res) {
+  const lines = (res.logs || []).map((l) => l.text);
+  let out = lines.join('\n');
+  if (out.length > 6000) out = out.slice(0, 6000) + '\n…(ตัดข้อความยาว)';
+  if (!res.ok) out += (out ? '\n' : '') + 'ERROR: ' + (res.error || 'unknown error');
+  return out || '(ไม่มี output)';
+}
+
+function buildHistory(messages) {
+  const out = [];
+  for (const m of messages) {
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
+    const content = m.role === 'tool'
+      ? 'ผลลัพธ์จากการรันโค้ดในแซนด์บ็อกซ์:\n```\n' + m.content + '\n```'
+      : m.content;
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.content += '\n\n' + content;
+    else out.push({ role, content });
+  }
+  return out;
+}
+
 async function onSend(e) {
   if (e) e.preventDefault();
   if (state.chat.sending) return;
@@ -885,45 +959,94 @@ async function onSend(e) {
   appendStreamingBubble();
   setSendingUI(true);
 
-  state.chat.controller = new AbortController();
+  const controller = new AbortController();
+  state.chat.controller = controller;
   const skill = visibleSkills().find((s) => s.id === (chat.skillId || state.chat.skillId));
-  const history = chat.messages.map((m) => ({ role: m.role, content: m.content }));
+  const baseSystem = skill ? skill.prompt : '';
+  const system = state.chat.autoAgent
+    ? (baseSystem ? baseSystem + '\n\n' : '') + AUTO_AGENT_PROMPT
+    : baseSystem;
 
+  const executed = new Set();
+  let autoRuns = 0;
   let acc = '';
-  let aborted = false;
+
+  const paint = (acc) => {
+    const bubble = document.getElementById('streaming-body');
+    if (bubble) {
+      bubble.innerHTML = renderMarkdown(acc) + '<span class="cursor"></span>';
+      scrollMessages();
+    }
+  };
+
   try {
-    let lastPaint = 0;
-    for await (const chunk of streamChat({
-      provider: state.llm.provider,
-      apiKey: state.llm.apiKey,
-      baseUrl: state.llm.baseUrl,
-      model: state.llm.model,
-      system: skill ? skill.prompt : '',
-      messages: history,
-      signal: state.chat.controller.signal
-    })) {
-      acc += chunk;
-      const now = performance.now();
-      if (now - lastPaint > 70) {
-        lastPaint = now;
-        const bubble = document.getElementById('streaming-body');
-        if (bubble) {
-          bubble.innerHTML = renderMarkdown(acc) + '<span class="cursor"></span>';
+    while (true) {
+      const history = buildHistory(chat.messages);
+      acc = '';
+      let lastPaint = 0;
+      for await (const chunk of streamChat({
+        provider: state.llm.provider,
+        apiKey: state.llm.apiKey,
+        baseUrl: state.llm.baseUrl,
+        model: state.llm.model,
+        system,
+        messages: history,
+        signal: controller.signal
+      })) {
+        acc += chunk;
+        const now = performance.now();
+        if (now - lastPaint > 70) {
+          lastPaint = now;
+          paint(acc);
+        }
+      }
+      if (!acc.trim()) acc = '(ไม่มีคำตอบ)';
+      chat.messages.push({ role: 'assistant', content: acc, ts: Date.now() });
+      chat.updatedAt = Date.now();
+      saveDB(state.db);
+
+      if (!state.chat.autoAgent || controller.signal.aborted) break;
+      const blocks = extractJsBlocks(acc).filter((c) => !executed.has(c));
+      if (!blocks.length || autoRuns >= MAX_AUTO_STEPS) break;
+
+      for (const code of blocks) {
+        if (controller.signal.aborted) break;
+        autoRuns++;
+        executed.add(code);
+        const res = await runJS(code, { timeout: 6000 });
+        chat.messages.push({
+          role: 'tool',
+          content: formatSandboxResult(res),
+          code,
+          logs: res.logs || [],
+          ok: !!res.ok,
+          error: res.error || null,
+          ts: Date.now()
+        });
+        chat.updatedAt = Date.now();
+        saveDB(state.db);
+        if (state.view === 'chat') {
+          renderMessages();
           scrollMessages();
         }
+      }
+      if (controller.signal.aborted) break;
+      // next round: show prior messages and a fresh streaming bubble
+      if (state.view === 'chat') {
+        renderMessages();
+        appendStreamingBubble();
       }
     }
   } catch (err) {
     if (err && err.name === 'AbortError') {
-      aborted = true;
+      const partial = acc.trim();
+      chat.messages.push({ role: 'assistant', content: partial ? partial + '\n\n(หยุดการตอบแล้ว)' : '(หยุดการตอบแล้ว)', ts: Date.now() });
     } else {
       const msg = '⚠️ ' + ((err && err.message) || 'เชื่อมต่อไม่สำเร็จ');
-      acc = acc ? acc + '\n\n' + msg : msg;
+      chat.messages.push({ role: 'assistant', content: (acc.trim() ? acc + '\n\n' : '') + msg, ts: Date.now() });
     }
   } finally {
     state.chat.controller = null;
-    if (!acc.trim()) acc = aborted ? '(หยุดการตอบแล้ว)' : '(ไม่มีคำตอบ)';
-    chat.messages.push({ role: 'assistant', content: acc, ts: Date.now() });
     chat.updatedAt = Date.now();
     saveDB(state.db);
     setSendingUI(false);

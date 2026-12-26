@@ -17,6 +17,7 @@
 | แชทเอเจนต์ | เลือกสกิล + โมเดล, streaming คำตอบ, เก็บประวัติแชท, markdown + code block |
 | รันโค้ด | JavaScript runner (console.log จับผลลัพธ์) และ HTML preview — รันใน `<iframe sandbox="allow-scripts">` แยก origin |
 | รันโค้ดจากคำตอบ | ปุ่ม **▶ รัน** บน code block ภาษา JS ในข้อความของเอเจนต์ กดแล้วเห็นผลลัพธ์ใต้บล็อกทันที |
+| Auto Agent (แซนด์บ็อกซ์) | เปิดสวิตช์ **🤖 Auto Agent** ในแชท — AI เขียนบล็อก ```js เอง ระบบรันในแซนด์บ็อกซ์แล้วส่ง output (console.log) กลับให้ AI อ่านต่ออัตโนมัติ สูงสุด 5 รอบ/คำถาม พร้อมแสดงขั้นตอนในแชท |
 | ตั้งค่า AI (BYOK) | FreeAI (ฟรี, ค่าเริ่มต้น) / OpenRouter / OpenAI-compatible / Google Gemini / Anthropic — คีย์เก็บใน `localStorage` ของผู้ใช้ ส่งตรงไปผู้ให้บริการ |
 | ธีม | **ดำ–ขาว–แดง** (`#0a0a0c` / `#f5f5f7` / `#e53935`) — เปลี่ยนได้ที่ตัวแปร `:root` ใน `assets/styles.css` |
 
