@@ -470,7 +470,8 @@ export const TOOLKIT = [
       { name: 'GoJelly (Mixboard)', desc: 'AI infinite canvas สำหรับระดมความคิดและจัดระเบียบไอเดีย', link: 'https://gojelly.ai/', cmds: [] },
       { name: 'HackingTool', desc: 'รวมเครื่องมือ pentest/hacking แบบ all-in-one menu', link: 'https://github.com/Z4nzu/hackingtool', cmds: [] },
       { name: 'toolss', desc: 'สคริปต์ติดตั้งเครื่องมือบน Termux (Android) อัตโนมัติ', link: 'https://github.com/AnonHackerr/toolss', cmds: [] },
-      { name: 'fikrado.py', desc: 'ชุดสคริปต์ทดสอบบัญชี Facebook — ใช้เฉพาะบัญชีของตนหรือ lab ที่ได้รับอนุญาตเท่านั้น', link: 'https://github.com/fikrado/fikrado.py', cmds: [] }
+      { name: 'fikrado.py', desc: 'ชุดสคริปต์ทดสอบบัญชี Facebook — ใช้เฉพาะบัญชีของตนหรือ lab ที่ได้รับอนุญาตเท่านั้น', link: 'https://github.com/fikrado/fikrado.py', cmds: [] },
+      { name: 'Android Unpack / Deobfuscation Skill', desc: 'คู่มือ识别加壳/脱壳/OLLVM/VMP/反调试绕过 พร้อม reference 7 ไฟล์', link: 'https://kolwat-97z.github.io/agent-studio/assets/skills/android-unpack-deobfuscation/SKILL.md', cmds: [] }
     ]
   }
 ];

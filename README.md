@@ -12,8 +12,8 @@
 | แอดมิน | ผู้สมัครคนแรกของเว็บกลายเป็นแอดมินอัตโนมัติ — จัดการผู้ใช้ (ตั้งแอดมิน / ระงับ / ตั้งรหัสผ่านใหม่ / ลบ), ดูสถิติ, ดูคำเชิญทั้งหมด, **พร็อพเฉพาะแอดมิน** (ชื่อเว็บ, คำโปรย, ประกาศ, เปิด-ปิดรับสมัคร, บังคับลิงก์เชิญ, อนุญาตสมาชิกสร้างลิงก์เชิญ, โควต้า/อายุลิงก์) |
 | ลิงก์เชิญเพื่อน | สร้างลิงก์ `?invite=CODE` กำหนดจำนวนครั้งที่ใช้ได้ + วันหมดอายุ + บันทึก, คัดลอก/แชร์/ยกเลิก/ลบ, เปิดลิงก์แล้วสมัครผ่านหน้าสมัครได้ทันที (บันทึกว่าใครชวน), แอดมินดู/จัดการทุกอันได้ |
 | โปรไฟล์ | เปลี่ยนชื่อ, ไบโอ, อวาตาร์ (emoji + สี), เปลี่ยนรหัสผ่าน |
-| สกิล | สร้าง/แก้ไข/ลบชุด system prompt, สกิลสาธารณะ (แอดมินตั้งได้) + สกิลส่วนตัว, seed 8 ตัว (รวม Pentest Assistant, CTF Coach) |
-| Pentest Toolkit | 67 เครื่องมือใน 8 หมวด (Recon, Web, Exploitation, AD, Network, Cloud, Blue Team, Resources) — คำสั่งพร้อมคัดลอก, ค้นหา, กรองหมวด, ปุ่ม "ถาม AI เกี่ยวกับ tool นี้" |
+| สกิล | สร้าง/แก้ไข/ลบชุด system prompt, สกิลสาธารณะ (แอดมินตั้งได้) + สกิลส่วนตัว, seed 9 ตัว (รวม Pentest Assistant, CTF Coach, Android 脱壳/反混淆) |
+| Pentest Toolkit | 68 เครื่องมือใน 8 หมวด (Recon, Web, Exploitation, AD, Network, Cloud, Blue Team, Resources) — คำสั่งพร้อมคัดลอก, ค้นหา, กรองหมวด, ปุ่ม "ถาม AI เกี่ยวกับ tool นี้" |
 | แชทเอเจนต์ | เลือกสกิล + โมเดล, streaming คำตอบ, เก็บประวัติแชท, markdown + code block |
 | รันโค้ด | JavaScript runner (console.log จับผลลัพธ์) และ HTML preview — รันใน `<iframe sandbox="allow-scripts">` แยก origin |
 | รันโค้ดจากคำตอบ | ปุ่ม **▶ รัน** บน code block ภาษา JS ในข้อความของเอเจนต์ กดแล้วเห็นผลลัพธ์ใต้บล็อกทันที |
@@ -49,7 +49,8 @@ assets/store.js       localStorage DB, PBKDF2, session, ค่าเริ่ม
 assets/agent.js       streaming client ของ 5 ผู้ให้บริการ (รวม FreeAI)
 assets/markdown.js    markdown renderer + code block + ปุ่มรัน
 assets/sandbox.js     ตัวรัน JS/HTML ใน iframe sandbox
-assets/toolkit.js     ข้อมูลเครื่องมือ Pentest 67 รายการ (คำสั่ง + ลิงก์)
+assets/toolkit.js     ข้อมูลเครื่องมือ Pentest 68 รายการ (คำสั่ง + ลิงก์)
+assets/skills/android-unpack-deobfuscation/  คู่มือ Android 脱壳/反混淆 (SKILL.md + references 7 ไฟล์)
 assets/app.js         UI logic ทั้งหมด (landing, auth, chat, toolkit, invite, skills, runner, profile, admin)
 .nojekyll             ให้ Pages เสิร์ฟไฟล์ตามจริง
 ```
