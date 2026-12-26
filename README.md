@@ -9,7 +9,8 @@
 |---|---|
 | Landing page | หน้าแรกแบบเว็บ SaaS — hero, ฟีเจอร์, พรีวิว toolkit, ส่วน "ไม่มีการกรอง", FAQ, ปุ่มเข้าใช้งาน |
 | สมัครสมาชิก / ล็อกอิน | รหัสผ่านเก็บเป็น PBKDF2-SHA256 (150k รอบ) + salt, session อายุ 7 วัน (ผ่าน modal บน landing) |
-| แอดมิน | ผู้สมัครคนแรกของเว็บกลายเป็นแอดมินอัตโนมัติ — จัดการผู้ใช้ (ตั้งแอดมิน / ระงับ / ตั้งรหัสผ่านใหม่ / ลบ), ดูสถิติ, ตั้งชื่อเว็บ, เปิด-ปิดรับสมัคร |
+| แอดมิน | ผู้สมัครคนแรกของเว็บกลายเป็นแอดมินอัตโนมัติ — จัดการผู้ใช้ (ตั้งแอดมิน / ระงับ / ตั้งรหัสผ่านใหม่ / ลบ), ดูสถิติ, ดูคำเชิญทั้งหมด, **พร็อพเฉพาะแอดมิน** (ชื่อเว็บ, คำโปรย, ประกาศ, เปิด-ปิดรับสมัคร, บังคับลิงก์เชิญ, อนุญาตสมาชิกสร้างลิงก์เชิญ, โควต้า/อายุลิงก์) |
+| ลิงก์เชิญเพื่อน | สร้างลิงก์ `?invite=CODE` กำหนดจำนวนครั้งที่ใช้ได้ + วันหมดอายุ + บันทึก, คัดลอก/แชร์/ยกเลิก/ลบ, เปิดลิงก์แล้วสมัครผ่านหน้าสมัครได้ทันที (บันทึกว่าใครชวน), แอดมินดู/จัดการทุกอันได้ |
 | โปรไฟล์ | เปลี่ยนชื่อ, ไบโอ, อวาตาร์ (emoji + สี), เปลี่ยนรหัสผ่าน |
 | สกิล | สร้าง/แก้ไข/ลบชุด system prompt, สกิลสาธารณะ (แอดมินตั้งได้) + สกิลส่วนตัว, seed 8 ตัว (รวม Pentest Assistant, CTF Coach) |
 | Pentest Toolkit | 63 เครื่องมือใน 8 หมวด (Recon, Web, Exploitation, AD, Network, Cloud, Blue Team, Resources) — คำสั่งพร้อมคัดลอก, ค้นหา, กรองหมวด, ปุ่ม "ถาม AI เกี่ยวกับ tool นี้" |
@@ -17,6 +18,7 @@
 | รันโค้ด | JavaScript runner (console.log จับผลลัพธ์) และ HTML preview — รันใน `<iframe sandbox="allow-scripts">` แยก origin |
 | รันโค้ดจากคำตอบ | ปุ่ม **▶ รัน** บน code block ภาษา JS ในข้อความของเอเจนต์ กดแล้วเห็นผลลัพธ์ใต้บล็อกทันที |
 | ตั้งค่า AI (BYOK) | OpenRouter / OpenAI-compatible / Google Gemini / Anthropic — คีย์เก็บใน `localStorage` ของผู้ใช้ ส่งตรงไปผู้ให้บริการ |
+| ธีม | **ดำ–ขาว–แดง** (`#0a0a0c` / `#f5f5f7` / `#e53935`) — เปลี่ยนได้ที่ตัวแปร `:root` ใน `assets/styles.css` |
 
 ## เรื่อง "ไม่มีการกรอง"
 
@@ -41,13 +43,13 @@
 
 ```
 index.html            shell หน้าเว็บ + ฟอนต์
-assets/styles.css     ธีม dark + responsive
-assets/store.js       localStorage DB, PBKDF2, session, ค่าเริ่มต้น
+assets/styles.css     ธีมดำ-ขาว-แดง + responsive
+assets/store.js       localStorage DB, PBKDF2, session, ค่าเริ่มต้น, ระบบลิงก์เชิญ
 assets/agent.js       streaming client ของ 4 ผู้ให้บริการ
 assets/markdown.js    markdown renderer + code block + ปุ่มรัน
 assets/sandbox.js     ตัวรัน JS/HTML ใน iframe sandbox
 assets/toolkit.js     ข้อมูลเครื่องมือ Pentest 63 รายการ (คำสั่ง + ลิงก์)
-assets/app.js         UI logic ทั้งหมด (landing, auth, chat, toolkit, skills, runner, profile, admin)
+assets/app.js         UI logic ทั้งหมด (landing, auth, chat, toolkit, invite, skills, runner, profile, admin)
 .nojekyll             ให้ Pages เสิร์ฟไฟล์ตามจริง
 ```
 

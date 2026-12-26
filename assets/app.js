@@ -1,7 +1,8 @@
 // Agent Studio — app logic (vanilla JS, no build step)
 import {
   uid, hashPassword, verifyPassword, getDB, saveDB,
-  setSession, getSession, clearSession, loadLLM, saveLLM
+  setSession, getSession, clearSession, loadLLM, saveLLM,
+  createInvite, inviteStatus, validateInvite, consumeInvite
 } from './store.js';
 import { renderMarkdown, escapeHtml } from './markdown.js';
 import { streamChat, PROVIDERS } from './agent.js';
@@ -30,9 +31,9 @@ const SAMPLE_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <style>
-  body { margin:0; height:100vh; display:grid; place-items:center; background:#0b0d14; color:#e9edf6; font-family: system-ui, sans-serif; }
-  h1 { font-size: 34px; background: linear-gradient(90deg,#6d8bff,#a06bff); -webkit-background-clip:text; background-clip:text; color:transparent; }
-  p { color:#8d97ad; margin-top: 8px; }
+  body { margin:0; height:100vh; display:grid; place-items:center; background:#0b0d14; color:#f5f5f7; font-family: system-ui, sans-serif; }
+  h1 { font-size: 34px; background: linear-gradient(90deg,#e53935,#b71c1c); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  p { color:#a4a4b0; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -46,6 +47,7 @@ const SAMPLE_HTML = `<!doctype html>
 const VIEW_META = {
   chat: 'แชทเอเจนต์',
   toolkit: 'เครื่องมือ Pentest',
+  invite: 'เชิญเพื่อน',
   skills: 'สกิล',
   runner: 'รันโค้ด',
   profile: 'โปรไฟล์',
@@ -57,6 +59,7 @@ const state = {
   user: null,
   view: 'landing',
   authMode: 'login',
+  inviteCode: null,
   llm: loadLLM(),
   chat: { currentId: null, skillId: null, sending: false, controller: null },
   runner: { mode: 'js', code: { js: SAMPLE_JS, html: SAMPLE_HTML } },
@@ -115,6 +118,70 @@ function updateModelBadge() {
   if (el) el.textContent = providerLabel() + ' · ' + state.llm.model;
 }
 
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fall through */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch { return false; }
+}
+
+function readInviteParam() {
+  try {
+    const p = new URLSearchParams(location.search).get('invite');
+    return p ? p.trim().toUpperCase() : null;
+  } catch { return null; }
+}
+
+function inviteLink(code) {
+  const base = (location.origin && location.origin !== 'null')
+    ? location.origin + location.pathname
+    : location.href.split('?')[0].split('#')[0];
+  return base + '?invite=' + encodeURIComponent(code);
+}
+
+function inviteBannerHtml() {
+  if (!state.inviteCode) return '';
+  const res = validateInvite(state.db, state.inviteCode);
+  if (res.ok) {
+    const inviter = res.inviter ? res.inviter.name : 'เพื่อนของคุณ';
+    return `<div class="invite-banner ok">
+      <span class="invite-banner-ico">🎟️</span>
+      <div class="invite-banner-text"><strong>${esc(inviter)}</strong> เชิญคุณเข้าร่วม ${esc(siteName())} — สมัครฟรีผ่านลิงก์นี้</div>
+      <button class="btn primary sm" id="invite-accept">สมัครด้วยลิงก์เชิญ</button>
+    </div>`;
+  }
+  return `<div class="invite-banner bad">
+    <span class="invite-banner-ico">⚠️</span>
+    <div class="invite-banner-text">ลิงก์เชิญใช้ไม่ได้: ${esc(res.reason)}</div>
+  </div>`;
+}
+
+function announceHtml() {
+  const text = (state.db.settings.announcement || '').trim();
+  if (!text) return '';
+  return `<div class="announce"><span class="announce-ico">📢</span><span>${esc(text)}</span></div>`;
+}
+
+function canInvite(u) {
+  if (!u) return false;
+  if (u.role === 'admin') return true;
+  return !!state.db.settings.membersCanInvite;
+}
+
 /* ============================ landing + auth ============================ */
 
 function siteName() {
@@ -133,6 +200,8 @@ function renderLanding() {
   const db = state.db;
   const isSetup = db.users.length === 0;
   const allowReg = db.settings.allowRegistration;
+  const inviteOk = state.inviteCode && validateInvite(db, state.inviteCode).ok;
+  const canSignup = allowReg && (!db.settings.requireInvite || inviteOk);
   const name = siteName();
   const toolCount = TOOLKIT.reduce((a, c) => a + c.tools.length, 0);
   const sample = TOOLKIT[0].tools[0];
@@ -143,8 +212,8 @@ function renderLanding() {
     { icon: '🧩', title: 'สกิล / persona ของคุณเอง', desc: 'system prompt อิสระ สร้าง แก้ไข เก็บเป็นสกิลส่วนตัวหรือสาธารณะ — เปลี่ยนบุคลิก/หน้าที่ของเอเจนต์ได้ทุกเมื่อ' },
     { icon: '🛠️', title: `Pentest Toolkit (${toolCount}+ tools)`, desc: 'cheat sheet คำสั่งพร้อมคัดลอก — nmap, ffuf, nuclei, sqlmap, impacket, BloodHound, trivy ฯลฯ พร้อมปุ่มให้ AI อธิบายต่อ' },
     { icon: '▶️', title: 'รันโค้ดในแซนด์บ็อกซ์', desc: 'JavaScript console และ HTML preview ใน iframe แยก origin — รันโค้ดจากคำตอบของเอเจนต์ได้ในคลิกเดียว' },
-    { icon: '🔐', title: 'สมาชิก + แอดมินครบ', desc: 'สมัคร/ล็อกอิน/โปรไฟล์/เปลี่ยนรหัสผ่าน และหน้าแอดมินจัดการผู้ใช้ ระงับบัญชี ตั้งรหัสผ่านใหม่ ดูสถิติ' },
-    { icon: '🔑', title: 'BYOK ส่งตรง', desc: 'คีย์ API เก็บใน localStorage ของคุณและส่งตรงไปผู้ให้บริการ — ไม่มี backend กลาง ไม่มี analytics' }
+    { icon: '🔗', title: 'ลิงก์เชิญเพื่อน', desc: 'สร้างลิงก์เชิญกำหนดจำนวนครั้ง/วันหมดอายุ แชร์ผ่านลิงก์หรือปุ่มแชร์ แอดมินตั้งโหมด “ต้องมีลิงก์เชิญ” ได้' },
+    { icon: '🔐', title: 'สมาชิก + แอดมินครบ', desc: 'สมัคร/ล็อกอิน/โปรไฟล์/เปลี่ยนรหัสผ่าน และหน้าแอดมินจัดการผู้ใช้ ตั้งพร็อพเฉพาะแอดมิน ดูสถิติ และจัดการคำเชิญทั้งหมด' }
   ];
 
   document.getElementById('app').innerHTML = `
@@ -162,18 +231,20 @@ function renderLanding() {
           </nav>
           <div class="land-nav-actions">
             <button class="btn ghost sm" id="land-login">เข้าสู่ระบบ</button>
-            <button class="btn primary sm" id="land-signup">${isSetup ? 'สร้างบัญชีแอดมิน' : 'เริ่มใช้งานฟรี'}</button>
+            <button class="btn primary sm" id="land-signup">${isSetup ? 'สร้างบัญชีแอดมิน' : (canSignup ? 'เริ่มใช้งานฟรี' : 'เข้าสู่ระบบ')}</button>
           </div>
         </div>
       </header>
+      ${announceHtml()}
+      ${inviteBannerHtml()}
 
       <section class="land-hero">
         <div class="land-hero-inner">
           <span class="pill">⚡ static · GitHub Pages · BYOK · ไม่มีเซิร์ฟเวอร์</span>
           <h1>เอเจนต์ AI ในเบราว์เซอร์คุณ<br><span class="grad">ไม่มีการกรองจากตัวเว็บ</span></h1>
-          <p class="land-lead">แชทกับโมเดลที่คุณเลือก · สร้างสกิล/persona ของคุณเอง · รันโค้ดในแซนด์บ็อกซ์ · มีชุดเครื่องมือ Pentest ครบในเว็บเดียว</p>
+          <p class="land-lead">${esc(db.settings.tagline || 'แชทกับโมเดลที่คุณเลือก · สร้างสกิล/persona ของคุณเอง · รันโค้ดในแซนด์บ็อกซ์ · มีชุดเครื่องมือ Pentest ครบในเว็บเดียว')}</p>
           <div class="land-cta">
-            <button class="btn primary lg" id="hero-start">${isSetup ? 'สร้างบัญชีแอดมิน →' : 'เริ่มใช้งานฟรี →'}</button>
+            <button class="btn primary lg" id="hero-start">${isSetup ? 'สร้างบัญชีแอดมิน →' : (canSignup ? 'เริ่มใช้งานฟรี →' : 'เข้าสู่ระบบ →')}</button>
             <button class="btn ghost lg" id="hero-login">มีบัญชีแล้ว</button>
           </div>
           <p class="hint small">ไม่ต้องใช้บัตร · ข้อมูลอยู่ในเครื่องคุณ · ใช้คีย์ API ของคุณเอง</p>
@@ -225,6 +296,7 @@ function renderLanding() {
           <h2>คำถามที่พบบ่อย</h2>
           <div class="faq-list">
             <details><summary>ต้องสมัครสมาชิกไหม?</summary><p>ต้องมีบัญชี (เก็บใน localStorage ของเบราว์เซอร์นี้) เพื่อเก็บประวัติแชทและสกิล — บัญชีแรกที่สร้างจะเป็นแอดมินของเว็บอัตโนมัติ</p></details>
+            <details><summary>ชวนเพื่อนยังไง?</summary><p>ไปที่เมนู “เชิญเพื่อน” แล้วกดสร้างลิงก์เชิญ (กำหนดจำนวนครั้งที่ใช้ได้และวันหมดอายุ) จากนั้นส่งลิงก์ให้เพื่อน — เมื่อเพื่อนเปิดลิงก์จะสมัครผ่านหน้าสมัครได้ทันที แอดมินสามารถบังคับให้สมัครได้เฉพาะผู้มีลิงก์เชิญได้ในหน้า “จัดการระบบ”</p></details>
             <details><summary>ข้อมูลของฉันอยู่ที่ไหน?</summary><p>อยู่ในเบราว์เซอร์เครื่องนี้ทั้งหมด ไม่มีเซิร์ฟเวอร์ ไม่ sync ข้ามอุปกรณ์ — ล้างข้อมูลเว็บเมื่อไหร่ก็หายไป</p></details>
             <details><summary>ใช้โมเดลอะไรได้บ้าง?</summary><p>OpenRouter, OpenAI-compatible (รวม local endpoint), Google Gemini และ Anthropic — ใส่ API key ของคุณเองในหน้า “ตั้งค่า AI”</p></details>
             <details><summary>“ไม่มีการกรอง” หมายถึงอะไร?</summary><p>ตัวเว็บไม่มีการกรองหรือแก้ไขคำตอบ และไม่มี prompt สำเร็จรูปที่บังคับให้โมเดลพูด/ไม่พูด — แต่โมเดลแต่ละตัวก็มีนโยบายของผู้ให้บริการอยู่แล้ว คุณเลือกโมเดลและเขียน system prompt ได้เองเต็มที่</p></details>
@@ -244,26 +316,35 @@ function renderLanding() {
     </div>`;
 
   $$('[data-scroll]').forEach((b) => b.addEventListener('click', () => scrollLanding(b.dataset.scroll)));
-  const start = () => openAuthModal(isSetup ? 'setup' : 'signup');
+  const start = () => openAuthModal(isSetup ? 'setup' : (canSignup ? 'signup' : 'login'));
   const login = () => openAuthModal('login');
   $('#land-login').addEventListener('click', login);
   $('#hero-login').addEventListener('click', login);
   $('#land-signup').addEventListener('click', start);
   $('#hero-start').addEventListener('click', start);
-  $('#tk-cta').addEventListener('click', () => openAuthModal(isSetup ? 'setup' : (allowReg ? 'signup' : 'login')));
+  $('#tk-cta').addEventListener('click', () => openAuthModal(isSetup ? 'setup' : (canSignup ? 'signup' : 'login')));
+  const acceptBtn = $('#invite-accept');
+  if (acceptBtn) acceptBtn.addEventListener('click', () => openAuthModal(isSetup ? 'setup' : 'signup'));
 }
 
 function openAuthModal(mode) {
   const db = state.db;
   const isSetup = db.users.length === 0;
   const allowReg = db.settings.allowRegistration;
+  const requireInvite = !!db.settings.requireInvite;
+  const invRes = state.inviteCode ? validateInvite(db, state.inviteCode) : null;
+  const inviteOk = !!(invRes && invRes.ok);
+  const inviterName = inviteOk && invRes.inviter ? invRes.inviter.name : null;
+  const canSignup = allowReg && (!requireInvite || inviteOk);
   let m = isSetup ? 'setup' : (mode || state.authMode || 'login');
-  if (m === 'signup' && !allowReg) m = 'login';
+  if (m === 'signup' && !canSignup) m = 'login';
   state.authMode = m;
+
+  const headTitle = isSetup ? 'ตั้งค่าแอดมินคนแรก' : m === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก';
 
   openModal(`
     <div class="modal-head">
-      <h3>${isSetup ? 'ตั้งค่าแอดมินคนแรก' : m === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก'}</h3>
+      <h3>${headTitle}</h3>
       <button class="icon-btn" data-close>✕</button>
     </div>
     <div class="modal-body">
@@ -271,8 +352,14 @@ function openAuthModal(mode) {
         ? '<p class="hint" style="margin-bottom:14px">ยังไม่มีบัญชีในระบบ — บัญชีนี้จะเป็นแอดมินของเว็บ</p>'
         : `<div class="tabs auth-tabs">
              <button class="tab ${m === 'login' ? 'active' : ''}" data-mode="login">เข้าสู่ระบบ</button>
-             ${allowReg ? `<button class="tab ${m === 'signup' ? 'active' : ''}" data-mode="signup">สมัครสมาชิก</button>` : ''}
+             ${canSignup ? `<button class="tab ${m === 'signup' ? 'active' : ''}" data-mode="signup">สมัครสมาชิก</button>` : ''}
            </div>`}
+      ${m !== 'login' && inviteOk && !isSetup ? `
+        <div class="invite-chip">
+          <span class="invite-chip-ico">🎟️</span>
+          <div>คุณได้รับคำเชิญจาก <strong>${esc(inviterName || 'เพื่อน')}</strong>
+          ${invRes.invite.maxUses ? `<span class="hint small"> · เหลือสิทธิ์ ${Math.max(0, invRes.invite.maxUses - invRes.invite.uses)}/${invRes.invite.maxUses}</span>` : ''}</div>
+        </div>` : ''}
       <form id="auth-form" autocomplete="on">
         ${m !== 'login' ? '<label class="field"><span>ชื่อที่แสดง</span><input name="name" required maxlength="40" placeholder="เช่น Somchai"></label>' : ''}
         <label class="field"><span>อีเมล</span><input name="email" type="email" required placeholder="you@example.com" autocomplete="username"></label>
@@ -281,6 +368,7 @@ function openAuthModal(mode) {
         <div class="auth-error" id="auth-error"></div>
         <button class="btn primary block" type="submit">${m === 'login' ? 'เข้าสู่ระบบ' : m === 'signup' ? 'สมัครสมาชิก' : 'สร้างบัญชีแอดมิน'}</button>
       </form>
+      ${!isSetup && requireInvite && !inviteOk && m === 'login' ? '<p class="hint center">โหมดเฉพาะผู้มีลิงก์เชิญ — ต้องเปิดลิงก์เชิญจากเพื่อนก่อนจึงจะสมัครได้</p>' : ''}
       ${!isSetup && !allowReg ? '<p class="hint center">ขณะนี้ปิดรับสมัครสมาชิกใหม่</p>' : ''}
       <p class="hint center">โหมดสาธิต: ข้อมูลบัญชีเก็บใน localStorage ของเบราว์เซอร์นี้</p>
     </div>`, (modal) => {
@@ -315,18 +403,29 @@ function openAuthModal(mode) {
           if (password !== password2) throw new Error('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
           if (state.db.users.some((u) => u.email === email)) throw new Error('อีเมลนี้ถูกใช้งานแล้ว');
           if (m === 'signup' && !state.db.settings.allowRegistration) throw new Error('ปิดรับสมัครสมาชิกใหม่');
+          const inviteCheck = state.inviteCode ? validateInvite(state.db, state.inviteCode) : null;
+          if (m === 'signup' && state.db.settings.requireInvite && !(inviteCheck && inviteCheck.ok)) {
+            throw new Error('ต้องมีลิงก์เชิญที่ยังใช้ได้จึงสมัครได้' + (state.inviteCode && !inviteCheck.ok ? ' (' + inviteCheck.reason + ')' : ''));
+          }
           const { hash, salt } = await hashPassword(password);
           const user = {
             id: uid(), name, email,
             role: m === 'setup' ? 'admin' : 'member',
             active: true, salt, hash, bio: '',
-            avatarEmoji: '🙂', avatarColor: '#6d8bff',
+            avatarEmoji: '🙂', avatarColor: '#e53935',
+            invitedBy: inviteCheck && inviteCheck.ok ? inviteCheck.invite.createdBy : null,
+            inviteCode: inviteCheck && inviteCheck.ok ? inviteCheck.invite.code : null,
             createdAt: Date.now(), lastLoginAt: Date.now()
           };
+          if (inviteCheck && inviteCheck.ok) consumeInvite(state.db, inviteCheck.invite, user.id);
           state.db.users.push(user);
           saveDB(state.db);
           state.user = user;
           setSession(user.id);
+          if (inviteCheck && inviteCheck.ok) {
+            state.inviteCode = null;
+            try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ }
+          }
           closeModal();
           state.view = 'chat';
           renderApp();
@@ -358,6 +457,7 @@ function logout() {
 const NAV = [
   { id: 'chat', label: 'แชทเอเจนต์', icon: '💬' },
   { id: 'toolkit', label: 'เครื่องมือ', icon: '🛠️' },
+  { id: 'invite', label: 'เชิญเพื่อน', icon: '🔗' },
   { id: 'skills', label: 'สกิล', icon: '🧩' },
   { id: 'runner', label: 'รันโค้ด', icon: '▶️' },
   { id: 'profile', label: 'โปรไฟล์', icon: '👤' }
@@ -366,7 +466,9 @@ const NAV = [
 function renderApp() {
   const u = state.user;
   const isAdmin = u.role === 'admin';
-  const nav = NAV.concat(isAdmin ? [{ id: 'admin', label: 'จัดการระบบ', icon: '🛡️' }] : []);
+  const nav = NAV
+    .filter((n) => n.id !== 'invite' || canInvite(u))
+    .concat(isAdmin ? [{ id: 'admin', label: 'จัดการระบบ', icon: '🛡️' }] : []);
   document.getElementById('app').innerHTML = `
     <div class="shell">
       <aside class="sidebar" id="sidebar">
@@ -396,6 +498,7 @@ function renderApp() {
             <button class="btn ghost sm" id="api-btn">⚙️ ตั้งค่า AI</button>
           </div>
         </header>
+        ${announceHtml()}
         <section class="view" id="view"></section>
       </div>
     </div>`;
@@ -409,6 +512,7 @@ function renderApp() {
 
 function navigate(id) {
   if (id === 'admin' && state.user.role !== 'admin') return;
+  if (id === 'invite' && !canInvite(state.user)) return;
   state.view = id;
   $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === id));
   const sb = document.getElementById('sidebar');
@@ -425,6 +529,7 @@ function renderView() {
   if (!view) return;
   if (state.view === 'chat') renderChat();
   else if (state.view === 'toolkit') renderToolkit();
+  else if (state.view === 'invite') renderInvite();
   else if (state.view === 'skills') renderSkills();
   else if (state.view === 'runner') renderRunner();
   else if (state.view === 'profile') renderProfile();
@@ -931,6 +1036,148 @@ function renderToolkitList(view) {
   if (countEl) countEl.textContent = `พบ ${total} เครื่องมือ`;
 }
 
+/* ============================ invite links ============================ */
+
+const INVITE_STATUS = {
+  active: { label: 'ใช้งานได้', cls: 'ok' },
+  revoked: { label: 'ยกเลิกแล้ว', cls: 'warn' },
+  expired: { label: 'หมดอายุ', cls: 'warn' },
+  used: { label: 'ใช้ครบแล้ว', cls: '' }
+};
+
+function inviteCardHtml(inv, showOwner = false) {
+  const st = inviteStatus(inv);
+  const meta = INVITE_STATUS[st] || INVITE_STATUS.used;
+  const link = inviteLink(inv.code);
+  const owner = state.db.users.find((u) => u.id === inv.createdBy);
+  const exp = inv.expiresAt ? ('หมดอายุ ' + formatDate(inv.expiresAt)) : 'ไม่มีวันหมดอายุ';
+  return `<div class="invite-card ${st === 'active' ? '' : 'inactive'}">
+    <div class="invite-card-head">
+      <span class="badge ${meta.cls}">${meta.label}</span>
+      <code class="invite-code">${esc(inv.code)}</code>
+      ${showOwner ? `<span class="hint small">โดย ${esc(owner ? owner.name : 'ผู้ใช้ที่ถูกลบ')}</span>` : ''}
+      <span class="hint small">ใช้แล้ว ${inv.uses}/${inv.maxUses || '∞'} · ${esc(exp)}${inv.note ? ' · ' + esc(inv.note) : ''}</span>
+    </div>
+    <div class="invite-link-row">
+      <input class="input" readonly value="${esc(link)}" aria-label="ลิงก์เชิญ" onfocus="this.select()">
+      <button class="btn sm primary" data-copy="${esc(inv.code)}">คัดลอก</button>
+      <button class="btn sm ghost" data-share="${esc(inv.code)}">แชร์</button>
+      ${st === 'active' ? `<button class="btn sm ghost" data-revoke="${inv.id}">ยกเลิก</button>` : ''}
+      <button class="btn sm danger" data-del-inv="${inv.id}">ลบ</button>
+    </div>
+  </div>`;
+}
+
+function bindInviteActions(root, rerender) {
+  $$('[data-copy]', root).forEach((b) => b.addEventListener('click', async () => {
+    const ok = await copyText(inviteLink(b.dataset.copy));
+    toast(ok ? 'คัดลอกลิงก์เชิญแล้ว' : 'คัดลอกไม่สำเร็จ — ลองคัดลอกจากช่องลิงก์เอง', ok ? 'ok' : 'warn');
+  }));
+  $$('[data-share]', root).forEach((b) => b.addEventListener('click', async () => {
+    const url = inviteLink(b.dataset.share);
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: siteName(), text: 'เข้าร่วม ' + siteName() + ' ผ่านลิงก์เชิญนี้', url });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const ok = await copyText(url);
+    toast(ok ? 'คัดลอกลิงก์แล้ว (เบราว์เซอร์นี้ไม่รองรับปุ่มแชร์)' : 'แชร์ไม่สำเร็จ', ok ? 'ok' : 'warn');
+  }));
+  $$('[data-revoke]', root).forEach((b) => b.addEventListener('click', () => {
+    const inv = state.db.invites.find((i) => i.id === b.dataset.revoke);
+    if (!inv) return;
+    inv.revoked = true;
+    saveDB(state.db);
+    rerender();
+    toast('ยกเลิกลิงก์เชิญแล้ว', 'ok');
+  }));
+  $$('[data-del-inv]', root).forEach((b) => b.addEventListener('click', () => {
+    if (!confirm('ลบลิงก์เชิญนี้ถาวร?')) return;
+    state.db.invites = state.db.invites.filter((i) => i.id !== b.dataset.delInv);
+    saveDB(state.db);
+    rerender();
+    toast('ลบลิงก์เชิญแล้ว', 'ok');
+  }));
+}
+
+function renderInvite() {
+  const u = state.user;
+  const s = state.db.settings;
+  const isAdmin = u.role === 'admin';
+  const allowed = canInvite(u);
+  const mine = state.db.invites.filter((i) => i.createdBy === u.id);
+  const activeCount = mine.filter((i) => inviteStatus(i) === 'active').length;
+  const limit = Math.max(0, Number(s.maxInvitesPerUser) || 0);
+  const remaining = isAdmin ? Infinity : Math.max(0, limit - activeCount);
+  const ttlDefault = [1, 7, 30, 0].includes(Number(s.inviteTTLDays)) ? Number(s.inviteTTLDays) : 7;
+
+  const view = document.getElementById('view');
+  view.innerHTML = `
+    <div class="page">
+      <div class="notice invite-notice">ลิงก์เชิญใช้ได้เฉพาะในเบราว์เซอร์/อุปกรณ์นี้ (โหมดสาธิตเก็บข้อมูลใน localStorage) — แชร์ลิงก์ให้เพื่อนที่เปิดเว็บนี้บนเครื่องเดียวกัน หรือต่อ backend เพื่อใช้ข้ามเครื่อง</div>
+      ${!allowed ? `
+        <div class="card">
+          <h3>ปิดการสร้างลิงก์เชิญสำหรับสมาชิก</h3>
+          <p class="hint">แอดมินปิดฟีเจอร์นี้ไว้ — ติดต่อแอดมินหากต้องการลิงก์เชิญ</p>
+        </div>` : `
+        <div class="card invite-create">
+          <h3>🔗 สร้างลิงก์เชิญใหม่</h3>
+          <div class="invite-form">
+            <label class="field"><span>จำนวนครั้งที่ใช้ได้</span>
+              <select id="inv-max">
+                <option value="1">1 ครั้ง</option>
+                <option value="3">3 ครั้ง</option>
+                <option value="5" selected>5 ครั้ง</option>
+                <option value="10">10 ครั้ง</option>
+                <option value="0">ไม่จำกัด</option>
+              </select>
+            </label>
+            <label class="field"><span>อายุลิงก์</span>
+              <select id="inv-ttl">
+                <option value="1" ${ttlDefault === 1 ? 'selected' : ''}>1 วัน</option>
+                <option value="7" ${ttlDefault === 7 ? 'selected' : ''}>7 วัน</option>
+                <option value="30" ${ttlDefault === 30 ? 'selected' : ''}>30 วัน</option>
+                <option value="0" ${ttlDefault === 0 ? 'selected' : ''}>ไม่มีวันหมดอายุ</option>
+              </select>
+            </label>
+            <label class="field"><span>บันทึก (ไม่บังคับ)</span>
+              <input id="inv-note" maxlength="60" placeholder="เช่น สำหรับกลุ่มเพื่อน">
+            </label>
+          </div>
+          <div class="invite-create-foot">
+            <button class="btn primary" id="inv-create" ${remaining <= 0 ? 'disabled' : ''}>สร้างลิงก์เชิญ</button>
+            <span class="hint small">${isAdmin ? 'แอดมินสร้างได้ไม่จำกัด' : `ลิงก์ที่ใช้งานได้: ${activeCount}/${limit}`}</span>
+          </div>
+        </div>
+        <div class="invite-list-head">
+          <h3>ลิงก์เชิญของฉัน</h3>
+          <span class="hint small">${mine.length} ลิงก์</span>
+        </div>
+        ${mine.length
+          ? `<div class="invite-list">${mine.map((i) => inviteCardHtml(i)).join('')}</div>`
+          : '<div class="card"><p class="hint">ยังไม่มีลิงก์เชิญ — กด “สร้างลิงก์เชิญ” ด้านบน</p></div>'}`}
+    </div>`;
+
+  if (allowed) {
+    const createBtn = $('#inv-create', view);
+    if (createBtn) createBtn.addEventListener('click', () => {
+      if (!canInvite(state.user)) return;
+      if (remaining <= 0) { toast('ลิงก์ที่ใช้งานได้ครบโควต้าแล้ว — ยกเลิกลิงก์เก่าหรือลบก่อน', 'warn'); return; }
+      const maxUses = Number($('#inv-max', view).value) || 0;
+      const ttlDays = Number($('#inv-ttl', view).value);
+      const note = $('#inv-note', view).value.trim();
+      const inv = createInvite(state.db, { createdBy: state.user.id, maxUses, ttlDays, note });
+      saveDB(state.db);
+      renderInvite();
+      toast('สร้างลิงก์เชิญแล้ว: ' + inv.code, 'ok');
+    });
+  }
+  bindInviteActions(view, renderInvite);
+}
+
 /* ============================ skills ============================ */
 
 function renderSkills() {
@@ -1140,9 +1387,9 @@ function renderRunner() {
 function renderProfile() {
   const u = state.user;
   const emojis = ['🙂', '😎', '🦊', '🐱', '🐼', '🚀', '⚡', '🧠', '👾', '🌙', '🔥', '🛸'];
-  const colors = ['#6d8bff', '#a06bff', '#34d399', '#f59e0b', '#f472b6', '#22d3ee', '#f87171', '#94a3b8'];
+  const colors = ['#e53935', '#b71c1c', '#ffffff', '#9e9e9e', '#ff6b6b', '#4a4a52', '#d32f2f', '#616161'];
   let tempEmoji = u.avatarEmoji || '🙂';
-  let tempColor = u.avatarColor || '#6d8bff';
+  let tempColor = u.avatarColor || '#e53935';
 
   document.getElementById('view').innerHTML = `
     <div class="page">
@@ -1186,6 +1433,11 @@ function renderProfile() {
             <p class="hint" style="margin-bottom:12px">ผู้ให้บริการ: ${esc(providerLabel())} · โมเดล: ${esc(state.llm.model)} · ${state.llm.apiKey ? 'มีคีย์แล้ว' : 'ยังไม่มีคีย์'}</p>
             <button class="btn ghost" id="pf-api">ตั้งค่า API</button>
           </div>
+          ${canInvite(u) ? `<div class="card">
+            <h3>🔗 เชิญเพื่อน</h3>
+            <p class="hint" style="margin-bottom:12px">คุณสร้างลิงก์เชิญไว้ ${state.db.invites.filter((i) => i.createdBy === u.id).length} ลิงก์</p>
+            <button class="btn ghost" id="pf-invite">ไปที่หน้าเชิญเพื่อน</button>
+          </div>` : ''}
         </div>
       </div>
     </div>`;
@@ -1218,6 +1470,8 @@ function renderProfile() {
   });
 
   $('#pf-api', view).addEventListener('click', openLLMSettings);
+  const pfInvite = $('#pf-invite', view);
+  if (pfInvite) pfInvite.addEventListener('click', () => navigate('invite'));
 
   $('#pw-form', view).addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1243,21 +1497,29 @@ function renderProfile() {
 function renderAdmin() {
   if (state.user.role !== 'admin') { navigate('chat'); return; }
   const db = state.db;
+  const s = db.settings;
   const totalMsgs = db.chats.reduce((a, c) => a + (c.messages ? c.messages.length : 0), 0);
   const stats = {
     users: db.users.length,
     admins: db.users.filter((u) => u.role === 'admin').length,
     chats: db.chats.length,
     messages: totalMsgs,
-    skills: db.skills.length
+    skills: db.skills.length,
+    invites: db.invites.length
+  };
+  const inviterName = (u) => {
+    if (!u.invitedBy) return '—';
+    const inv = db.users.find((x) => x.id === u.invitedBy);
+    return inv ? inv.name : 'ผู้ใช้ที่ถูกลบ';
   };
 
   document.getElementById('view').innerHTML = `
     <div class="page">
       <div class="view-head">
-        <div class="tabs" style="width:260px">
+        <div class="tabs admin-tabs">
           <button class="tab ${state.adminTab === 'users' ? 'active' : ''}" data-atab="users">ผู้ใช้</button>
-          <button class="tab ${state.adminTab === 'settings' ? 'active' : ''}" data-atab="settings">ตั้งค่าเว็บ</button>
+          <button class="tab ${state.adminTab === 'invites' ? 'active' : ''}" data-atab="invites">คำเชิญ</button>
+          <button class="tab ${state.adminTab === 'settings' ? 'active' : ''}" data-atab="settings">พร็อพเฉพาะแอดมิน</button>
         </div>
       </div>
       <div class="notice">โหมดสาธิต: บัญชีและสิทธิ์ถูกเก็บใน localStorage ของเบราว์เซอร์เครื่องนี้ — เหมาะกับเดโม/ใช้งานส่วนตัว หากต้องการหลายผู้ใช้จริงให้ต่อ backend เช่น Supabase หรือ Firebase</div>
@@ -1267,11 +1529,12 @@ function renderAdmin() {
         <div class="stat-card"><div class="num">${stats.chats}</div><div class="lbl">แชท</div></div>
         <div class="stat-card"><div class="num">${stats.messages}</div><div class="lbl">ข้อความ</div></div>
         <div class="stat-card"><div class="num">${stats.skills}</div><div class="lbl">สกิล</div></div>
+        <div class="stat-card"><div class="num">${stats.invites}</div><div class="lbl">ลิงก์เชิญ</div></div>
       </div>
       ${state.adminTab === 'users' ? `
         <div class="table-wrap">
           <table class="admin-table">
-            <thead><tr><th>ผู้ใช้</th><th>อีเมล</th><th>สิทธิ์</th><th>สถานะ</th><th>สมัครเมื่อ</th><th>จัดการ</th></tr></thead>
+            <thead><tr><th>ผู้ใช้</th><th>อีเมล</th><th>สิทธิ์</th><th>สถานะ</th><th>ชวนโดย</th><th>สมัครเมื่อ</th><th>จัดการ</th></tr></thead>
             <tbody>
               ${db.users.slice().sort((a, b) => a.createdAt - b.createdAt).map((u) => `
                 <tr>
@@ -1279,6 +1542,7 @@ function renderAdmin() {
                   <td>${esc(u.email)}</td>
                   <td>${u.role === 'admin' ? '<span class="badge admin">แอดมิน</span>' : '<span class="badge">สมาชิก</span>'}</td>
                   <td>${u.active ? '<span class="badge ok">ใช้งาน</span>' : '<span class="badge warn">ระงับ</span>'}</td>
+                  <td>${esc(inviterName(u))}</td>
                   <td>${formatDate(u.createdAt)}</td>
                   <td>
                     <div class="row-actions">
@@ -1292,11 +1556,33 @@ function renderAdmin() {
                 </tr>`).join('')}
             </tbody>
           </table>
-        </div>` : `
+        </div>` : state.adminTab === 'invites' ? `
+        <div class="invite-list-head">
+          <h3>ลิงก์เชิญทั้งหมดในระบบ</h3>
+          <button class="btn sm primary" id="go-invite">+ สร้างลิงก์เชิญ</button>
+        </div>
+        ${db.invites.length
+          ? `<div class="invite-list">${db.invites.map((i) => inviteCardHtml(i, true)).join('')}</div>`
+          : '<div class="card"><p class="hint">ยังไม่มีลิงก์เชิญในระบบ</p></div>'}` : `
         <div class="card settings-form">
-          <h3>ตั้งค่าเว็บไซต์</h3>
-          <label class="field"><span>ชื่อเว็บ</span><input id="set-name" maxlength="40" value="${esc(db.settings.siteName || 'Agent Studio')}"></label>
-          <label class="checkbox-field"><input type="checkbox" id="set-reg" ${db.settings.allowRegistration ? 'checked' : ''}><span>เปิดรับสมัครสมาชิกใหม่</span></label>
+          <h3>🔒 พร็อพเฉพาะแอดมิน</h3>
+          <p class="hint" style="margin-bottom:16px">ค่าต่อไปนี้แก้ไขได้เฉพาะบัญชีแอดมิน — มีผลกับหน้าเว็บและผู้ใช้ทุกคน</p>
+          <label class="field"><span>ชื่อเว็บ</span><input id="set-name" maxlength="40" value="${esc(s.siteName || 'Agent Studio')}"></label>
+          <label class="field"><span>คำโปรยหน้าแรก (tagline)</span><textarea id="set-tagline" rows="2" maxlength="240">${esc(s.tagline || '')}</textarea></label>
+          <label class="field"><span>ประกาศถึงทุกคน (เว้นว่าง = ไม่แสดง)</span><textarea id="set-announce" rows="2" maxlength="240" placeholder="เช่น ประกาศอัปเดตเว็บ...">${esc(s.announcement || '')}</textarea></label>
+          <div class="settings-grid">
+            <div class="settings-block">
+              <h4>การสมัครสมาชิก</h4>
+              <label class="checkbox-field"><input type="checkbox" id="set-reg" ${s.allowRegistration ? 'checked' : ''}><span>เปิดรับสมัครสมาชิกใหม่</span></label>
+              <label class="checkbox-field"><input type="checkbox" id="set-req-invite" ${s.requireInvite ? 'checked' : ''}><span>ต้องมีลิงก์เชิญจึงสมัครได้</span></label>
+            </div>
+            <div class="settings-block">
+              <h4>ระบบเชิญเพื่อน</h4>
+              <label class="checkbox-field"><input type="checkbox" id="set-mem-invite" ${s.membersCanInvite ? 'checked' : ''}><span>ให้สมาชิกสร้างลิงก์เชิญได้</span></label>
+              <label class="field"><span>ลิงก์ที่สมาชิกสร้างได้ (นับลิงก์ที่ใช้งานได้)</span><input type="number" id="set-max-inv" min="0" max="100" value="${Number(s.maxInvitesPerUser) || 0}"></label>
+              <label class="field"><span>อายุลิงก์เริ่มต้น (วัน · 0 = ไม่มีวันหมดอายุ)</span><input type="number" id="set-ttl" min="0" max="365" value="${Number(s.inviteTTLDays) || 0}"></label>
+            </div>
+          </div>
           <button class="btn primary" id="set-save">บันทึกการตั้งค่า</button>
         </div>`}
     </div>`;
@@ -1309,6 +1595,7 @@ function renderAdmin() {
 
   if (state.adminTab === 'users') {
     $$('[data-act]', view).forEach((b) => b.addEventListener('click', async () => {
+      if (state.user.role !== 'admin') return;
       const u = db.users.find((x) => x.id === b.dataset.id);
       if (!u) return;
       const act = b.dataset.act;
@@ -1328,20 +1615,32 @@ function renderAdmin() {
         if (!confirm('ลบผู้ใช้ “' + u.name + '” และข้อมูลที่เกี่ยวข้องทั้งหมด?')) return;
         db.users = db.users.filter((x) => x.id !== u.id);
         db.chats = db.chats.filter((c) => c.userId !== u.id);
-        db.skills = db.skills.filter((s) => s.ownerId !== u.id || s.isGlobal);
+        db.skills = db.skills.filter((sk) => sk.ownerId !== u.id || sk.isGlobal);
+        db.invites = db.invites.filter((i) => i.createdBy !== u.id);
         saveDB(db);
         renderAdmin();
         toast('ลบผู้ใช้แล้ว', 'ok');
       }
     }));
+  } else if (state.adminTab === 'invites') {
+    const goInvite = $('#go-invite', view);
+    if (goInvite) goInvite.addEventListener('click', () => navigate('invite'));
+    bindInviteActions(view, renderAdmin);
   } else {
     $('#set-save', view).addEventListener('click', () => {
-      db.settings.siteName = $('#set-name', view).value.trim() || 'Agent Studio';
-      db.settings.allowRegistration = $('#set-reg', view).checked;
+      if (state.user.role !== 'admin') { toast('เฉพาะแอดมินเท่านั้น', 'err'); return; }
+      s.siteName = $('#set-name', view).value.trim() || 'Agent Studio';
+      s.tagline = $('#set-tagline', view).value.trim();
+      s.announcement = $('#set-announce', view).value.trim();
+      s.allowRegistration = $('#set-reg', view).checked;
+      s.requireInvite = $('#set-req-invite', view).checked;
+      s.membersCanInvite = $('#set-mem-invite', view).checked;
+      s.maxInvitesPerUser = Math.max(0, Math.min(100, Number($('#set-max-inv', view).value) || 0));
+      s.inviteTTLDays = Math.max(0, Math.min(365, Number($('#set-ttl', view).value) || 0));
       saveDB(db);
+      state.adminTab = 'settings';
       renderApp();
-      navigate('admin');
-      toast('บันทึกการตั้งค่าเว็บแล้ว', 'ok');
+      toast('บันทึกพร็อพเฉพาะแอดมินแล้ว', 'ok');
     });
   }
 }
@@ -1376,6 +1675,7 @@ function openResetPwModal(user) {
 
 function init() {
   state.db = getDB();
+  state.inviteCode = readInviteParam();
   try { state.chat.skillId = localStorage.getItem('agentstudio_skill_v1') || null; } catch { /* ignore */ }
   const sess = getSession();
   if (sess) {

@@ -96,6 +96,21 @@ export function ensureSeedSkills(db) {
   return db;
 }
 
+export const DEFAULT_SETTINGS = {
+  siteName: 'Agent Studio',
+  tagline: 'แชทกับโมเดลที่คุณเลือก · สร้างสกิล/persona ของคุณเอง · รันโค้ดในแซนด์บ็อกซ์ · มีชุดเครื่องมือ Pentest ครบในเว็บเดียว',
+  announcement: '',
+  allowRegistration: true,
+  requireInvite: false,
+  membersCanInvite: true,
+  maxInvitesPerUser: 5,
+  inviteTTLDays: 7
+};
+
+export function defaultSettings() {
+  return { ...DEFAULT_SETTINGS };
+}
+
 export function defaultDB() {
   const now = Date.now();
   return {
@@ -104,8 +119,9 @@ export function defaultDB() {
       ...s, ownerId: 'system', isGlobal: true, createdAt: now, updatedAt: now
     })),
     chats: [],
-    settings: { siteName: 'Agent Studio', allowRegistration: true },
-    meta: { createdAt: now, version: 1 }
+    invites: [],
+    settings: defaultSettings(),
+    meta: { createdAt: now, version: 2 }
   };
 }
 
@@ -121,7 +137,8 @@ export function getDB() {
     db.users ||= [];
     db.skills ||= [];
     db.chats ||= [];
-    db.settings ||= { siteName: 'Agent Studio', allowRegistration: true };
+    db.invites ||= [];
+    db.settings = Object.assign(defaultSettings(), db.settings || {});
     if (!db.skills.length) db.skills = defaultDB().skills;
     ensureSeedSkills(db);
     return db;
@@ -165,4 +182,66 @@ export function loadLLM() {
 
 export function saveLLM(v) {
   localStorage.setItem(LLM_KEY, JSON.stringify(v));
+}
+
+/* ---------- invite links ---------- */
+
+export function generateInviteCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  let out = '';
+  for (let i = 0; i < 8; i++) out += chars[bytes[i] % chars.length];
+  return out.slice(0, 4) + '-' + out.slice(4);
+}
+
+export function createInvite(db, { createdBy, maxUses = 5, ttlDays = 7, note = '' }) {
+  const now = Date.now();
+  const invite = {
+    id: uid(),
+    code: generateInviteCode(),
+    createdBy,
+    createdAt: now,
+    expiresAt: ttlDays > 0 ? now + ttlDays * 864e5 : 0,
+    maxUses: maxUses > 0 ? maxUses : 0,
+    uses: 0,
+    usedBy: [],
+    revoked: false,
+    note: String(note || '').slice(0, 60)
+  };
+  db.invites.unshift(invite);
+  return invite;
+}
+
+export function inviteStatus(invite, now = Date.now()) {
+  if (!invite) return 'invalid';
+  if (invite.revoked) return 'revoked';
+  if (invite.expiresAt && invite.expiresAt < now) return 'expired';
+  if (invite.maxUses && invite.uses >= invite.maxUses) return 'used';
+  return 'active';
+}
+
+export function findInvite(db, code) {
+  if (!code) return null;
+  const norm = String(code).trim().toUpperCase();
+  return (db.invites || []).find((i) => String(i.code).toUpperCase() === norm) || null;
+}
+
+export function validateInvite(db, code) {
+  const invite = findInvite(db, code);
+  if (!invite) return { ok: false, reason: 'ไม่พบลิงก์เชิญนี้' };
+  const st = inviteStatus(invite);
+  if (st === 'revoked') return { ok: false, reason: 'ลิงก์เชิญนี้ถูกยกเลิกแล้ว' };
+  if (st === 'expired') return { ok: false, reason: 'ลิงก์เชิญนี้หมดอายุแล้ว' };
+  if (st === 'used') return { ok: false, reason: 'ลิงก์เชิญนี้ถูกใช้ครบแล้ว' };
+  return {
+    ok: true,
+    invite,
+    inviter: (db.users || []).find((u) => u.id === invite.createdBy) || null
+  };
+}
+
+export function consumeInvite(db, invite, userId) {
+  invite.uses = (invite.uses || 0) + 1;
+  invite.usedBy = invite.usedBy || [];
+  invite.usedBy.push(userId);
 }
