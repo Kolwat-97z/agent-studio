@@ -81,8 +81,7 @@ SEED_SKILLS.push(
     id: 'seed-7', name: 'CTF Coach', icon: '🚩',
     desc: 'ช่วยไล่โจทย์ CTF ทีละขั้น อธิบายแนวคิด',
     prompt: 'You are a CTF coach. Help the user reason through challenges step by step: identify the category, enumerate what is given, suggest tools and commands, and explain the underlying concept. Give hints first when the user wants to learn, and give the full solution when they ask directly. Reply in the same language as the user.'
-  }
-
+  },
   {
     id: 'seed-8', name: 'Android 脱壳 / 反混淆', icon: '📱',
     desc: 'Android 加壳识别与脱壳、OLLVM/VMP 反混淆、反调试绕过（含 7 份参考文档）',
