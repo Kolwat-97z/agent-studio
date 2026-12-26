@@ -58,7 +58,7 @@ const state = {
   db: null,
   user: null,
   view: 'landing',
-  authMode: 'login',
+  authMode: 'signup',
   inviteCode: null,
   llm: loadLLM(),
   chat: {
@@ -201,7 +201,6 @@ function scrollLanding(id) {
 
 function renderLanding() {
   const db = state.db;
-  const isSetup = db.users.length === 0;
   const allowReg = db.settings.allowRegistration;
   const inviteOk = state.inviteCode && validateInvite(db, state.inviteCode).ok;
   const canSignup = allowReg && (!db.settings.requireInvite || inviteOk);
@@ -234,7 +233,7 @@ function renderLanding() {
           </nav>
           <div class="land-nav-actions">
             <button class="btn ghost sm" id="land-login">เข้าสู่ระบบ</button>
-            <button class="btn primary sm" id="land-signup">${isSetup ? 'สร้างบัญชีแอดมิน' : (canSignup ? 'เริ่มใช้งานฟรี' : 'เข้าสู่ระบบ')}</button>
+            <button class="btn primary sm" id="land-signup">${canSignup ? 'เริ่มใช้งานฟรี' : 'เข้าสู่ระบบ'}</button>
           </div>
         </div>
       </header>
@@ -247,7 +246,7 @@ function renderLanding() {
           <h1>เอเจนต์ AI ในเบราว์เซอร์คุณ<br><span class="grad">ไม่มีการกรองจากตัวเว็บ</span></h1>
           <p class="land-lead">${esc(db.settings.tagline || 'แชทกับโมเดลที่คุณเลือก · สร้างสกิล/persona ของคุณเอง · รันโค้ดในแซนด์บ็อกซ์ · มีชุดเครื่องมือ Pentest ครบในเว็บเดียว')}</p>
           <div class="land-cta">
-            <button class="btn primary lg" id="hero-start">${isSetup ? 'สร้างบัญชีแอดมิน →' : (canSignup ? 'เริ่มใช้งานฟรี →' : 'เข้าสู่ระบบ →')}</button>
+            <button class="btn primary lg" id="hero-start">${canSignup ? 'เริ่มใช้งานฟรี →' : 'เข้าสู่ระบบ →'}</button>
             <button class="btn ghost lg" id="hero-login">มีบัญชีแล้ว</button>
           </div>
           <p class="hint small">ไม่ต้องใช้บัตร · ข้อมูลอยู่ในเครื่องคุณ · ใช้คีย์ API ของคุณเอง</p>
@@ -319,31 +318,30 @@ function renderLanding() {
     </div>`;
 
   $$('[data-scroll]').forEach((b) => b.addEventListener('click', () => scrollLanding(b.dataset.scroll)));
-  const start = () => openAuthModal(isSetup ? 'setup' : (canSignup ? 'signup' : 'login'));
+  const start = () => openAuthModal(canSignup ? state.authMode : 'login');
   const login = () => openAuthModal('login');
   $('#land-login').addEventListener('click', login);
   $('#hero-login').addEventListener('click', login);
   $('#land-signup').addEventListener('click', start);
   $('#hero-start').addEventListener('click', start);
-  $('#tk-cta').addEventListener('click', () => openAuthModal(isSetup ? 'setup' : (canSignup ? 'signup' : 'login')));
+  $('#tk-cta').addEventListener('click', () => openAuthModal(canSignup ? state.authMode : 'login'));
   const acceptBtn = $('#invite-accept');
-  if (acceptBtn) acceptBtn.addEventListener('click', () => openAuthModal(isSetup ? 'setup' : 'signup'));
+  if (acceptBtn) acceptBtn.addEventListener('click', () => openAuthModal(canSignup ? 'signup' : 'login'));
 }
 
 function openAuthModal(mode) {
   const db = state.db;
-  const isSetup = db.users.length === 0;
   const allowReg = db.settings.allowRegistration;
   const requireInvite = !!db.settings.requireInvite;
   const invRes = state.inviteCode ? validateInvite(db, state.inviteCode) : null;
   const inviteOk = !!(invRes && invRes.ok);
   const inviterName = inviteOk && invRes.inviter ? invRes.inviter.name : null;
   const canSignup = allowReg && (!requireInvite || inviteOk);
-  let m = isSetup ? 'setup' : (mode || state.authMode || 'login');
+  let m = mode || state.authMode || 'login';
   if (m === 'signup' && !canSignup) m = 'login';
   state.authMode = m;
 
-  const headTitle = isSetup ? 'ตั้งค่าแอดมินคนแรก' : m === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก';
+  const headTitle = m === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก';
 
   openModal(`
     <div class="modal-head">
@@ -351,13 +349,11 @@ function openAuthModal(mode) {
       <button class="icon-btn" data-close>✕</button>
     </div>
     <div class="modal-body">
-      ${isSetup
-        ? '<p class="hint" style="margin-bottom:14px">ยังไม่มีบัญชีในระบบ — บัญชีนี้จะเป็นแอดมินของเว็บ</p>'
-        : `<div class="tabs auth-tabs">
-             <button class="tab ${m === 'login' ? 'active' : ''}" data-mode="login">เข้าสู่ระบบ</button>
-             ${canSignup ? `<button class="tab ${m === 'signup' ? 'active' : ''}" data-mode="signup">สมัครสมาชิก</button>` : ''}
-           </div>`}
-      ${m !== 'login' && inviteOk && !isSetup ? `
+      <div class="tabs auth-tabs">
+        <button class="tab ${m === 'login' ? 'active' : ''}" data-mode="login">เข้าสู่ระบบ</button>
+        ${canSignup ? `<button class="tab ${m === 'signup' ? 'active' : ''}" data-mode="signup">สมัครสมาชิก</button>` : ''}
+      </div>
+      ${m !== 'login' && inviteOk ? `
         <div class="invite-chip">
           <span class="invite-chip-ico">🎟️</span>
           <div>คุณได้รับคำเชิญจาก <strong>${esc(inviterName || 'เพื่อน')}</strong>
@@ -367,12 +363,11 @@ function openAuthModal(mode) {
         ${m !== 'login' ? '<label class="field"><span>ชื่อที่แสดง</span><input name="name" required maxlength="40" placeholder="เช่น Somchai"></label>' : ''}
         <label class="field"><span>อีเมล</span><input name="email" type="email" required placeholder="you@example.com" autocomplete="username"></label>
         <label class="field"><span>รหัสผ่าน</span><input name="password" type="password" required minlength="6" placeholder="อย่างน้อย 6 ตัวอักษร" autocomplete="${m === 'login' ? 'current-password' : 'new-password'}"></label>
-        ${m !== 'login' ? '<label class="field"><span>ยืนยันรหัสผ่าน</span><input name="password2" type="password" required minlength="6" autocomplete="new-password"></label>' : ''}
         <div class="auth-error" id="auth-error"></div>
-        <button class="btn primary block" type="submit">${m === 'login' ? 'เข้าสู่ระบบ' : m === 'signup' ? 'สมัครสมาชิก' : 'สร้างบัญชีแอดมิน'}</button>
+        <button class="btn primary block" type="submit">${m === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก'}</button>
       </form>
-      ${!isSetup && requireInvite && !inviteOk && m === 'login' ? '<p class="hint center">โหมดเฉพาะผู้มีลิงก์เชิญ — ต้องเปิดลิงก์เชิญจากเพื่อนก่อนจึงจะสมัครได้</p>' : ''}
-      ${!isSetup && !allowReg ? '<p class="hint center">ขณะนี้ปิดรับสมัครสมาชิกใหม่</p>' : ''}
+      ${requireInvite && !inviteOk && m === 'login' ? '<p class="hint center">โหมดเฉพาะผู้มีลิงก์เชิญ — ต้องเปิดลิงก์เชิญจากเพื่อนก่อนจึงจะสมัครได้</p>' : ''}
+      ${!allowReg ? '<p class="hint center">ขณะนี้ปิดรับสมัครสมาชิกใหม่</p>' : ''}
       <p class="hint center">โหมดสาธิต: ข้อมูลบัญชีเก็บใน localStorage ของเบราว์เซอร์นี้</p>
     </div>`, (modal) => {
     $$('[data-close]', modal).forEach((b) => b.addEventListener('click', closeModal));
@@ -401,9 +396,7 @@ function openAuthModal(mode) {
           toast('ยินดีต้อนรับกลับ ' + user.name, 'ok');
         } else {
           const name = String(fd.get('name') || '').trim();
-          const password2 = String(fd.get('password2') || '');
           if (name.length < 1) throw new Error('กรุณากรอกชื่อ');
-          if (password !== password2) throw new Error('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
           if (state.db.users.some((u) => u.email === email)) throw new Error('อีเมลนี้ถูกใช้งานแล้ว');
           if (m === 'signup' && !state.db.settings.allowRegistration) throw new Error('ปิดรับสมัครสมาชิกใหม่');
           const inviteCheck = state.inviteCode ? validateInvite(state.db, state.inviteCode) : null;
@@ -413,7 +406,7 @@ function openAuthModal(mode) {
           const { hash, salt } = await hashPassword(password);
           const user = {
             id: uid(), name, email,
-            role: m === 'setup' ? 'admin' : 'member',
+            role: state.db.users.length === 0 ? 'admin' : 'member',
             active: true, salt, hash, bio: '',
             avatarEmoji: '🙂', avatarColor: '#e53935',
             invitedBy: inviteCheck && inviteCheck.ok ? inviteCheck.invite.createdBy : null,
@@ -432,7 +425,7 @@ function openAuthModal(mode) {
           closeModal();
           state.view = 'chat';
           renderApp();
-          toast(m === 'setup' ? 'สร้างบัญชีแอดมินแล้ว' : 'สมัครสมาชิกสำเร็จ', 'ok');
+          toast('สมัครสมาชิกสำเร็จ', 'ok');
         }
       } catch (err) {
         errEl.textContent = (err && err.message) || 'เกิดข้อผิดพลาด';
