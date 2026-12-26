@@ -4,7 +4,7 @@ export const PROVIDERS = {
     label: 'OpenRouter',
     base: 'https://openrouter.ai/api/v1',
     defaultModel: 'google/gemini-2.5-flash',
-    models: ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-chat']
+    models: ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-chat', 'mistralai/mistral-nemo', 'nousresearch/hermes-3-llama-3.1-405b']
   },
   openai: {
     label: 'OpenAI-compatible',

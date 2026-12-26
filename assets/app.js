@@ -6,6 +6,7 @@ import {
 import { renderMarkdown, escapeHtml } from './markdown.js';
 import { streamChat, PROVIDERS } from './agent.js';
 import { runJS, runHTML } from './sandbox.js';
+import { TOOLKIT } from './toolkit.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -44,6 +45,7 @@ const SAMPLE_HTML = `<!doctype html>
 
 const VIEW_META = {
   chat: 'แชทเอเจนต์',
+  toolkit: 'เครื่องมือ Pentest',
   skills: 'สกิล',
   runner: 'รันโค้ด',
   profile: 'โปรไฟล์',
@@ -53,11 +55,13 @@ const VIEW_META = {
 const state = {
   db: null,
   user: null,
-  view: 'chat',
+  view: 'landing',
   authMode: 'login',
   llm: loadLLM(),
   chat: { currentId: null, skillId: null, sending: false, controller: null },
   runner: { mode: 'js', code: { js: SAMPLE_JS, html: SAMPLE_HTML } },
+  toolkit: { q: '', cat: 'all' },
+  pendingPrompt: null,
   adminTab: 'users'
 };
 
@@ -85,6 +89,7 @@ function openModal(html, onMount) {
   root.innerHTML = '<div class="modal-backdrop"><div class="modal">' + html + '</div></div>';
   const backdrop = $('.modal-backdrop', root);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+  document.removeEventListener('keydown', onEsc);
   document.addEventListener('keydown', onEsc);
   if (onMount) onMount($('.modal', root));
 }
@@ -110,104 +115,229 @@ function updateModelBadge() {
   if (el) el.textContent = providerLabel() + ' · ' + state.llm.model;
 }
 
-/* ============================ auth ============================ */
+/* ============================ landing + auth ============================ */
 
-function renderAuth() {
+function siteName() {
+  return state.db.settings.siteName || 'Agent Studio';
+}
+
+function scrollLanding(id) {
+  const landing = document.getElementById('landing');
+  if (!landing) return;
+  if (id === 'top') { landing.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const el = document.getElementById(id);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderLanding() {
   const db = state.db;
   const isSetup = db.users.length === 0;
   const allowReg = db.settings.allowRegistration;
-  let mode = isSetup ? 'setup' : state.authMode;
-  if (mode === 'signup' && !allowReg) mode = 'login';
-  const siteName = db.settings.siteName || 'Agent Studio';
-  document.title = siteName;
+  const name = siteName();
+  const toolCount = TOOLKIT.reduce((a, c) => a + c.tools.length, 0);
+  const sample = TOOLKIT[0].tools[0];
+  document.title = name;
+
+  const features = [
+    { icon: '💬', title: 'แชทสตรีมมิ่ง', desc: 'คุยกับโมเดลแบบ streaming พร้อมประวัติแชท — รองรับ OpenRouter, OpenAI-compatible, Gemini และ Anthropic' },
+    { icon: '🧩', title: 'สกิล / persona ของคุณเอง', desc: 'system prompt อิสระ สร้าง แก้ไข เก็บเป็นสกิลส่วนตัวหรือสาธารณะ — เปลี่ยนบุคลิก/หน้าที่ของเอเจนต์ได้ทุกเมื่อ' },
+    { icon: '🛠️', title: `Pentest Toolkit (${toolCount}+ tools)`, desc: 'cheat sheet คำสั่งพร้อมคัดลอก — nmap, ffuf, nuclei, sqlmap, impacket, BloodHound, trivy ฯลฯ พร้อมปุ่มให้ AI อธิบายต่อ' },
+    { icon: '▶️', title: 'รันโค้ดในแซนด์บ็อกซ์', desc: 'JavaScript console และ HTML preview ใน iframe แยก origin — รันโค้ดจากคำตอบของเอเจนต์ได้ในคลิกเดียว' },
+    { icon: '🔐', title: 'สมาชิก + แอดมินครบ', desc: 'สมัคร/ล็อกอิน/โปรไฟล์/เปลี่ยนรหัสผ่าน และหน้าแอดมินจัดการผู้ใช้ ระงับบัญชี ตั้งรหัสผ่านใหม่ ดูสถิติ' },
+    { icon: '🔑', title: 'BYOK ส่งตรง', desc: 'คีย์ API เก็บใน localStorage ของคุณและส่งตรงไปผู้ให้บริการ — ไม่มี backend กลาง ไม่มี analytics' }
+  ];
 
   document.getElementById('app').innerHTML = `
-    <div class="auth-wrap">
-      <div class="auth-hero">
-        <div class="logo-big">⚡</div>
-        <h1>${esc(siteName)}</h1>
-        <p>เว็บแอปเอเจนต์ AI แบบพร้อมใช้ — สมัครสมาชิก เลือกสกิล แชทกับโมเดล และรันโค้ดได้ในหน้าเดียว</p>
-        <ul class="hero-points">
-          <li>🔐 ระบบสมาชิก + แอดมินครบ</li>
-          <li>🧩 สกิล prompt ปรับแต่งเองได้</li>
-          <li>💬 เชื่อมต่อ OpenRouter / OpenAI / Gemini / Anthropic</li>
-          <li>▶️ รันโค้ด JavaScript &amp; HTML ในแซนด์บ็อกซ์</li>
-        </ul>
-      </div>
-      <div class="auth-card">
-        ${isSetup
-          ? `<h2>ตั้งค่าแอดมินคนแรก</h2><p class="hint">ยังไม่มีบัญชีในระบบ — บัญชีนี้จะเป็นแอดมินของเว็บ</p>`
-          : `<div class="tabs auth-tabs">
-               <button class="tab ${mode === 'login' ? 'active' : ''}" data-mode="login">เข้าสู่ระบบ</button>
-               ${allowReg ? `<button class="tab ${mode === 'signup' ? 'active' : ''}" data-mode="signup">สมัครสมาชิก</button>` : ''}
-             </div>`}
-        <form id="auth-form" autocomplete="on">
-          ${mode !== 'login' ? `<label class="field"><span>ชื่อที่แสดง</span><input name="name" required maxlength="40" placeholder="เช่น Somchai"></label>` : ''}
-          <label class="field"><span>อีเมล</span><input name="email" type="email" required placeholder="you@example.com" autocomplete="username"></label>
-          <label class="field"><span>รหัสผ่าน</span><input name="password" type="password" required minlength="6" placeholder="อย่างน้อย 6 ตัวอักษร" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"></label>
-          ${mode !== 'login' ? `<label class="field"><span>ยืนยันรหัสผ่าน</span><input name="password2" type="password" required minlength="6" autocomplete="new-password"></label>` : ''}
-          <div class="auth-error" id="auth-error"></div>
-          <button class="btn primary block" type="submit">${mode === 'login' ? 'เข้าสู่ระบบ' : mode === 'signup' ? 'สมัครสมาชิก' : 'สร้างบัญชีแอดมิน'}</button>
-        </form>
-        ${!isSetup && !allowReg ? '<p class="hint center">ขณะนี้ปิดรับสมัครสมาชิกใหม่</p>' : ''}
-        ${!isSetup ? '<p class="hint center">โหมดสาธิต: ข้อมูลบัญชีถูกเก็บในเบราว์เซอร์เครื่องนี้</p>' : ''}
-      </div>
+    <div class="landing" id="landing">
+      <header class="land-nav">
+        <div class="land-nav-inner">
+          <button class="brand as-btn" data-scroll="top">
+            <span class="brand-mark">⚡</span><span class="brand-name">${esc(name)}</span>
+          </button>
+          <nav class="land-links">
+            <button data-scroll="features">ฟีเจอร์</button>
+            <button data-scroll="toolkit">เครื่องมือ</button>
+            <button data-scroll="nocensor">ไม่มีการกรอง</button>
+            <button data-scroll="faq">คำถาม</button>
+          </nav>
+          <div class="land-nav-actions">
+            <button class="btn ghost sm" id="land-login">เข้าสู่ระบบ</button>
+            <button class="btn primary sm" id="land-signup">${isSetup ? 'สร้างบัญชีแอดมิน' : 'เริ่มใช้งานฟรี'}</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="land-hero">
+        <div class="land-hero-inner">
+          <span class="pill">⚡ static · GitHub Pages · BYOK · ไม่มีเซิร์ฟเวอร์</span>
+          <h1>เอเจนต์ AI ในเบราว์เซอร์คุณ<br><span class="grad">ไม่มีการกรองจากตัวเว็บ</span></h1>
+          <p class="land-lead">แชทกับโมเดลที่คุณเลือก · สร้างสกิล/persona ของคุณเอง · รันโค้ดในแซนด์บ็อกซ์ · มีชุดเครื่องมือ Pentest ครบในเว็บเดียว</p>
+          <div class="land-cta">
+            <button class="btn primary lg" id="hero-start">${isSetup ? 'สร้างบัญชีแอดมิน →' : 'เริ่มใช้งานฟรี →'}</button>
+            <button class="btn ghost lg" id="hero-login">มีบัญชีแล้ว</button>
+          </div>
+          <p class="hint small">ไม่ต้องใช้บัตร · ข้อมูลอยู่ในเครื่องคุณ · ใช้คีย์ API ของคุณเอง</p>
+        </div>
+      </section>
+
+      <section class="land-section" id="features">
+        <div class="land-section-inner">
+          <h2>ทุกอย่างที่ต้องใช้ในหน้าเดียว</h2>
+          <p class="land-sub">เว็บ static ล้วน — โฮสต์บน GitHub Pages ได้ฟรี ไม่ต้องมี backend</p>
+          <div class="feature-grid">
+            ${features.map((f) => `<div class="feature-card"><span class="feature-ico">${f.icon}</span><h3>${esc(f.title)}</h3><p>${esc(f.desc)}</p></div>`).join('')}
+          </div>
+        </div>
+      </section>
+
+      <section class="land-section alt" id="toolkit">
+        <div class="land-section-inner">
+          <h2>Pentest Toolkit ในตัว</h2>
+          <p class="land-sub">${toolCount} เครื่องมือใน ${TOOLKIT.length} หมวด — คำสั่งพร้อมใช้ กดคัดลอก หรือส่งให้ AI อธิบาย flag ทีละตัว</p>
+          <div class="tk-preview">
+            <div class="tk-preview-cats">
+              ${TOOLKIT.map((c) => `<span class="cat-chip">${c.icon} ${esc(c.name)}</span>`).join('')}
+            </div>
+            <div class="tk-preview-card">
+              <div class="tk-preview-head"><strong>${esc(sample.name)}</strong><span class="hint small">${esc(sample.desc)}</span></div>
+              ${sample.cmds.map((c) => `<div class="cmd-row"><div class="cmd-info"><span class="cmd-label">${esc(c.label)}</span><code class="cmd-text">${esc(c.cmd)}</code></div></div>`).join('')}
+            </div>
+          </div>
+          <div class="land-cta center"><button class="btn primary" id="tk-cta">ดูเครื่องมือทั้งหมด →</button></div>
+        </div>
+      </section>
+
+      <section class="land-section" id="nocensor">
+        <div class="land-section-inner">
+          <h2>ไม่มีการกรองจากตัวเว็บ</h2>
+          <p class="land-sub">เว็บนี้เป็นไคลเอนต์ล้วน — ไม่มีตัวกรองคำตอบ ไม่มี prompt สำเร็จรูปที่บังคับทิศทางโมเดล และไม่มีใครอยู่ระหว่างคุณกับผู้ให้บริการ</p>
+          <div class="feature-grid three">
+            <div class="feature-card"><span class="feature-ico">✍️</span><h3>system prompt เป็นของคุณ</h3><p>ไม่มีชุด prompt ฝังมากับเว็บ — สกิลทุกอันคือข้อความที่คุณเขียนเอง แก้ได้ตลอดเวลา</p></div>
+            <div class="feature-card"><span class="feature-ico">🔀</span><h3>เลือกโมเดลเอง</h3><p>สลับผู้ให้บริการ/โมเดลได้ทุกเมื่อ รวมถึงโมเดล open-weight ผ่าน OpenRouter — พิมพ์ชื่อโมเดลอะไรก็ได้</p></div>
+            <div class="feature-card"><span class="feature-ico">🚫</span><h3>ไม่ผ่านเซิร์ฟเวอร์เรา</h3><p>ข้อความส่งตรงจากเบราว์เซอร์ไปยังผู้ให้บริการที่คุณเลือก ไม่มี backend ให้เก็บ log</p></div>
+          </div>
+          <p class="hint small center">สิ่งที่โมเดลตอบขึ้นอยู่กับผู้ให้บริการและ system prompt ของคุณ — ตัวเว็บไม่เพิ่มตัวกรองและไม่แก้คำตอบ</p>
+        </div>
+      </section>
+
+      <section class="land-section alt" id="faq">
+        <div class="land-section-inner narrow">
+          <h2>คำถามที่พบบ่อย</h2>
+          <div class="faq-list">
+            <details><summary>ต้องสมัครสมาชิกไหม?</summary><p>ต้องมีบัญชี (เก็บใน localStorage ของเบราว์เซอร์นี้) เพื่อเก็บประวัติแชทและสกิล — บัญชีแรกที่สร้างจะเป็นแอดมินของเว็บอัตโนมัติ</p></details>
+            <details><summary>ข้อมูลของฉันอยู่ที่ไหน?</summary><p>อยู่ในเบราว์เซอร์เครื่องนี้ทั้งหมด ไม่มีเซิร์ฟเวอร์ ไม่ sync ข้ามอุปกรณ์ — ล้างข้อมูลเว็บเมื่อไหร่ก็หายไป</p></details>
+            <details><summary>ใช้โมเดลอะไรได้บ้าง?</summary><p>OpenRouter, OpenAI-compatible (รวม local endpoint), Google Gemini และ Anthropic — ใส่ API key ของคุณเองในหน้า “ตั้งค่า AI”</p></details>
+            <details><summary>“ไม่มีการกรอง” หมายถึงอะไร?</summary><p>ตัวเว็บไม่มีการกรองหรือแก้ไขคำตอบ และไม่มี prompt สำเร็จรูปที่บังคับให้โมเดลพูด/ไม่พูด — แต่โมเดลแต่ละตัวก็มีนโยบายของผู้ให้บริการอยู่แล้ว คุณเลือกโมเดลและเขียน system prompt ได้เองเต็มที่</p></details>
+            <details><summary>รันโค้ดปลอดภัยไหม?</summary><p>โค้ดรันใน &lt;iframe sandbox="allow-scripts"&gt; ซึ่งแยก origin จากหน้าเว็บ — เข้าถึงข้อมูล/คุกกี้ของหน้าเว็บนี้ไม่ได้ และมี timeout 6 วินาที</p></details>
+            <details><summary>เอาไปใช้เองยังไง?</summary><p>โค้ดอยู่บน GitHub repo เดียวกัน — fork หรือ clone แล้วเปิด GitHub Pages ได้ทันที เปลี่ยนชื่อเว็บได้ในหน้า “จัดการระบบ”</p></details>
+            <details><summary>มีค่าใช้จ่ายไหม?</summary><p>ตัวเว็บฟรี (static) — ค่า API จ่ายให้ผู้ให้บริการโมเดลที่คุณเลือกเอง</p></details>
+          </div>
+        </div>
+      </section>
+
+      <footer class="land-foot">
+        <div class="land-section-inner">
+          <div class="brand"><span class="brand-mark">⚡</span><span class="brand-name">${esc(name)}</span></div>
+          <p class="hint small">Static app on GitHub Pages · ไม่มี analytics · ข้อมูลอยู่ใน localStorage · ใช้คีย์ API ของคุณเอง</p>
+        </div>
+      </footer>
     </div>`;
 
-  $$('[data-mode]').forEach((b) => b.addEventListener('click', () => {
-    state.authMode = b.dataset.mode;
-    renderAuth();
-  }));
+  $$('[data-scroll]').forEach((b) => b.addEventListener('click', () => scrollLanding(b.dataset.scroll)));
+  const start = () => openAuthModal(isSetup ? 'setup' : 'signup');
+  const login = () => openAuthModal('login');
+  $('#land-login').addEventListener('click', login);
+  $('#hero-login').addEventListener('click', login);
+  $('#land-signup').addEventListener('click', start);
+  $('#hero-start').addEventListener('click', start);
+  $('#tk-cta').addEventListener('click', () => openAuthModal(isSetup ? 'setup' : (allowReg ? 'signup' : 'login')));
+}
 
-  $('#auth-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const errEl = $('#auth-error');
-    errEl.textContent = '';
-    const email = String(fd.get('email') || '').trim().toLowerCase();
-    const password = String(fd.get('password') || '');
-    const btn = e.target.querySelector('button[type="submit"]');
-    btn.disabled = true;
-    try {
-      if (mode === 'login') {
-        const user = state.db.users.find((u) => u.email === email);
-        if (!user || !(await verifyPassword(password, user))) throw new Error('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
-        if (!user.active) throw new Error('บัญชีนี้ถูกระงับการใช้งาน');
-        user.lastLoginAt = Date.now();
-        saveDB(state.db);
-        state.user = user;
-        setSession(user.id);
-        state.view = 'chat';
-        renderApp();
-        toast('ยินดีต้อนรับกลับ ' + user.name, 'ok');
-      } else {
-        const name = String(fd.get('name') || '').trim();
-        const password2 = String(fd.get('password2') || '');
-        if (name.length < 1) throw new Error('กรุณากรอกชื่อ');
-        if (password !== password2) throw new Error('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
-        if (state.db.users.some((u) => u.email === email)) throw new Error('อีเมลนี้ถูกใช้งานแล้ว');
-        if (mode === 'signup' && !state.db.settings.allowRegistration) throw new Error('ปิดรับสมัครสมาชิกใหม่');
-        const { hash, salt } = await hashPassword(password);
-        const user = {
-          id: uid(), name, email,
-          role: mode === 'setup' ? 'admin' : 'member',
-          active: true, salt, hash, bio: '',
-          avatarEmoji: '🙂', avatarColor: '#6d8bff',
-          createdAt: Date.now(), lastLoginAt: Date.now()
-        };
-        state.db.users.push(user);
-        saveDB(state.db);
-        state.user = user;
-        setSession(user.id);
-        state.view = 'chat';
-        renderApp();
-        toast(mode === 'setup' ? 'สร้างบัญชีแอดมินแล้ว' : 'สมัครสมาชิกสำเร็จ', 'ok');
+function openAuthModal(mode) {
+  const db = state.db;
+  const isSetup = db.users.length === 0;
+  const allowReg = db.settings.allowRegistration;
+  let m = isSetup ? 'setup' : (mode || state.authMode || 'login');
+  if (m === 'signup' && !allowReg) m = 'login';
+  state.authMode = m;
+
+  openModal(`
+    <div class="modal-head">
+      <h3>${isSetup ? 'ตั้งค่าแอดมินคนแรก' : m === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก'}</h3>
+      <button class="icon-btn" data-close>✕</button>
+    </div>
+    <div class="modal-body">
+      ${isSetup
+        ? '<p class="hint" style="margin-bottom:14px">ยังไม่มีบัญชีในระบบ — บัญชีนี้จะเป็นแอดมินของเว็บ</p>'
+        : `<div class="tabs auth-tabs">
+             <button class="tab ${m === 'login' ? 'active' : ''}" data-mode="login">เข้าสู่ระบบ</button>
+             ${allowReg ? `<button class="tab ${m === 'signup' ? 'active' : ''}" data-mode="signup">สมัครสมาชิก</button>` : ''}
+           </div>`}
+      <form id="auth-form" autocomplete="on">
+        ${m !== 'login' ? '<label class="field"><span>ชื่อที่แสดง</span><input name="name" required maxlength="40" placeholder="เช่น Somchai"></label>' : ''}
+        <label class="field"><span>อีเมล</span><input name="email" type="email" required placeholder="you@example.com" autocomplete="username"></label>
+        <label class="field"><span>รหัสผ่าน</span><input name="password" type="password" required minlength="6" placeholder="อย่างน้อย 6 ตัวอักษร" autocomplete="${m === 'login' ? 'current-password' : 'new-password'}"></label>
+        ${m !== 'login' ? '<label class="field"><span>ยืนยันรหัสผ่าน</span><input name="password2" type="password" required minlength="6" autocomplete="new-password"></label>' : ''}
+        <div class="auth-error" id="auth-error"></div>
+        <button class="btn primary block" type="submit">${m === 'login' ? 'เข้าสู่ระบบ' : m === 'signup' ? 'สมัครสมาชิก' : 'สร้างบัญชีแอดมิน'}</button>
+      </form>
+      ${!isSetup && !allowReg ? '<p class="hint center">ขณะนี้ปิดรับสมัครสมาชิกใหม่</p>' : ''}
+      <p class="hint center">โหมดสาธิต: ข้อมูลบัญชีเก็บใน localStorage ของเบราว์เซอร์นี้</p>
+    </div>`, (modal) => {
+    $$('[data-close]', modal).forEach((b) => b.addEventListener('click', closeModal));
+    $$('[data-mode]', modal).forEach((b) => b.addEventListener('click', () => openAuthModal(b.dataset.mode)));
+    $('#auth-form', modal).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const errEl = $('#auth-error', modal);
+      errEl.textContent = '';
+      const email = String(fd.get('email') || '').trim().toLowerCase();
+      const password = String(fd.get('password') || '');
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        if (m === 'login') {
+          const user = state.db.users.find((u) => u.email === email);
+          if (!user || !(await verifyPassword(password, user))) throw new Error('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+          if (!user.active) throw new Error('บัญชีนี้ถูกระงับการใช้งาน');
+          user.lastLoginAt = Date.now();
+          saveDB(state.db);
+          state.user = user;
+          setSession(user.id);
+          closeModal();
+          state.view = 'chat';
+          renderApp();
+          toast('ยินดีต้อนรับกลับ ' + user.name, 'ok');
+        } else {
+          const name = String(fd.get('name') || '').trim();
+          const password2 = String(fd.get('password2') || '');
+          if (name.length < 1) throw new Error('กรุณากรอกชื่อ');
+          if (password !== password2) throw new Error('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
+          if (state.db.users.some((u) => u.email === email)) throw new Error('อีเมลนี้ถูกใช้งานแล้ว');
+          if (m === 'signup' && !state.db.settings.allowRegistration) throw new Error('ปิดรับสมัครสมาชิกใหม่');
+          const { hash, salt } = await hashPassword(password);
+          const user = {
+            id: uid(), name, email,
+            role: m === 'setup' ? 'admin' : 'member',
+            active: true, salt, hash, bio: '',
+            avatarEmoji: '🙂', avatarColor: '#6d8bff',
+            createdAt: Date.now(), lastLoginAt: Date.now()
+          };
+          state.db.users.push(user);
+          saveDB(state.db);
+          state.user = user;
+          setSession(user.id);
+          closeModal();
+          state.view = 'chat';
+          renderApp();
+          toast(m === 'setup' ? 'สร้างบัญชีแอดมินแล้ว' : 'สมัครสมาชิกสำเร็จ', 'ok');
+        }
+      } catch (err) {
+        errEl.textContent = (err && err.message) || 'เกิดข้อผิดพลาด';
+      } finally {
+        btn.disabled = false;
       }
-    } catch (err) {
-      errEl.textContent = (err && err.message) || 'เกิดข้อผิดพลาด';
-    } finally {
-      btn.disabled = false;
-    }
+    });
   });
 }
 
@@ -218,15 +348,16 @@ function logout() {
   state.chat.currentId = null;
   state.chat.sending = false;
   state.chat.controller = null;
-  state.view = 'chat';
+  state.view = 'landing';
   state.authMode = 'login';
-  renderAuth();
+  renderLanding();
 }
 
 /* ============================ shell ============================ */
 
 const NAV = [
   { id: 'chat', label: 'แชทเอเจนต์', icon: '💬' },
+  { id: 'toolkit', label: 'เครื่องมือ', icon: '🛠️' },
   { id: 'skills', label: 'สกิล', icon: '🧩' },
   { id: 'runner', label: 'รันโค้ด', icon: '▶️' },
   { id: 'profile', label: 'โปรไฟล์', icon: '👤' }
@@ -293,6 +424,7 @@ function renderView() {
   const view = document.getElementById('view');
   if (!view) return;
   if (state.view === 'chat') renderChat();
+  else if (state.view === 'toolkit') renderToolkit();
   else if (state.view === 'skills') renderSkills();
   else if (state.view === 'runner') renderRunner();
   else if (state.view === 'profile') renderProfile();
@@ -552,6 +684,16 @@ function renderChat() {
     setSendingUI(false);
   }
   scrollMessages();
+
+  if (state.pendingPrompt) {
+    const p = $('#prompt');
+    if (p) {
+      p.value = state.pendingPrompt;
+      state.pendingPrompt = null;
+      autoGrow(p);
+      p.focus();
+    }
+  }
 }
 
 async function onMessageClick(e) {
@@ -683,6 +825,110 @@ async function onSend(e) {
       focusPrompt();
     }
   }
+}
+
+/* ============================ toolkit ============================ */
+
+function renderToolkit() {
+  const view = document.getElementById('view');
+  if (!view) return;
+  view.innerHTML = `
+    <div class="page">
+      <div class="view-head">
+        <p class="hint">ชุดคำสั่งและเครื่องมือที่ใช้บ่อยในงาน Pentest / CTF / Lab — กดคัดลอก หรือส่งให้ AI อธิบายต่อได้</p>
+      </div>
+      <div class="toolbar-row">
+        <input id="tk-search" type="search" placeholder="ค้นหาเครื่องมือ เช่น nmap, xss, kerberos, trivy…" value="${esc(state.toolkit.q)}">
+        <span class="hint small" id="tk-count"></span>
+      </div>
+      <div class="cat-chips" id="tk-cats"></div>
+      <div id="tk-list"></div>
+    </div>`;
+
+  const cats = $('#tk-cats', view);
+  const renderCats = () => {
+    const items = [{ id: 'all', icon: '📦', name: 'ทั้งหมด' }, ...TOOLKIT];
+    cats.innerHTML = items
+      .map((c) => `<button class="cat-chip as-btn ${state.toolkit.cat === c.id ? 'active' : ''}" data-cat="${c.id}">${c.icon} ${esc(c.name)}</button>`)
+      .join('');
+    $$('[data-cat]', cats).forEach((b) => b.addEventListener('click', () => {
+      state.toolkit.cat = b.dataset.cat;
+      renderCats();
+      renderToolkitList(view);
+    }));
+  };
+
+  $('#tk-search', view).addEventListener('input', (e) => {
+    state.toolkit.q = e.target.value;
+    renderToolkitList(view);
+  });
+  $('#tk-list', view).addEventListener('click', onToolkitClick);
+
+  renderCats();
+  renderToolkitList(view);
+}
+
+function onToolkitClick(e) {
+  const copyBtn = e.target.closest('[data-copycmd]');
+  if (copyBtn) {
+    const cmd = decodeURIComponent(copyBtn.dataset.copycmd);
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(cmd).then(() => toast('คัดลอกคำสั่งแล้ว', 'ok')).catch(() => toast('คัดลอกไม่สำเร็จ', 'err'));
+    } else {
+      toast('คัดลอกไม่สำเร็จ', 'err');
+    }
+    return;
+  }
+  const askBtn = e.target.closest('[data-ask]');
+  if (askBtn) {
+    state.chat.currentId = null;
+    state.chat.skillId = 'seed-6';
+    try { localStorage.setItem('agentstudio_skill_v1', 'seed-6'); } catch { /* ignore */ }
+    state.pendingPrompt = decodeURIComponent(askBtn.dataset.ask);
+    navigate('chat');
+  }
+}
+
+function renderToolkitList(view) {
+  const list = $('#tk-list', view);
+  const countEl = $('#tk-count', view);
+  if (!list) return;
+  const q = state.toolkit.q.trim().toLowerCase();
+  const cat = state.toolkit.cat;
+  const cats = TOOLKIT.filter((c) => cat === 'all' || c.id === cat);
+  let total = 0;
+
+  const html = cats.map((c) => {
+    const tools = c.tools.filter((t) => {
+      if (!q) return true;
+      const hay = (t.name + ' ' + t.desc + ' ' + (t.cmds || []).map((x) => x.label + ' ' + x.cmd).join(' ')).toLowerCase();
+      return hay.includes(q) || c.name.toLowerCase().includes(q);
+    });
+    if (!tools.length) return '';
+    total += tools.length;
+    return `<section class="tk-cat">
+      <div class="tk-cat-head"><h3>${c.icon} ${esc(c.name)}</h3><span class="hint small">${esc(c.blurb)}</span></div>
+      <div class="tool-grid">
+        ${tools.map((t) => {
+          const ask = encodeURIComponent(`อธิบายวิธีใช้ ${t.name} สำหรับงาน ${c.name} แบบละเอียด พร้อมตัวอย่างคำสั่งและ flag ที่สำคัญ`);
+          return `<article class="tool-card">
+            <div class="tool-head">
+              <h3>${esc(t.name)}</h3>
+              ${t.link ? `<a class="tool-link" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">เอกสาร ↗</a>` : ''}
+            </div>
+            <p class="tool-desc">${esc(t.desc)}</p>
+            ${(t.cmds && t.cmds.length)
+              ? `<div class="cmd-list">${t.cmds.map((cm) => `<div class="cmd-row"><div class="cmd-info"><span class="cmd-label">${esc(cm.label)}</span><code class="cmd-text">${esc(cm.cmd)}</code></div><button class="cb-btn" data-copycmd="${encodeURIComponent(cm.cmd)}">คัดลอก</button></div>`).join('')}</div>`
+              : ''}
+            <div class="tool-foot"><button class="btn sm ghost" data-ask="${ask}">🤖 ถาม AI เกี่ยวกับ ${esc(t.name)}</button></div>
+          </article>`;
+        }).join('')}
+      </div>
+    </section>`;
+  }).join('');
+
+  list.innerHTML = html || '<p class="hint" style="padding:20px 0">ไม่พบเครื่องมือที่ค้นหา</p>';
+  if (countEl) countEl.textContent = `พบ ${total} เครื่องมือ`;
 }
 
 /* ============================ skills ============================ */
@@ -1141,7 +1387,8 @@ function init() {
     state.view = 'chat';
     renderApp();
   } else {
-    renderAuth();
+    state.view = 'landing';
+    renderLanding();
   }
 }
 

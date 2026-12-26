@@ -71,12 +71,37 @@ const SEED_SKILLS = [
   }
 ];
 
+SEED_SKILLS.push(
+  {
+    id: 'seed-6', name: 'Pentest Assistant', icon: '🛠️',
+    desc: 'ผู้ช่วยงาน security testing — สั่งงาน วิธีทดสอบ และอธิบาย flag',
+    prompt: 'You are a penetration testing assistant helping with authorized security assessments, CTFs and lab environments. Give concrete commands, explain flags and expected output, and follow a clear methodology: recon, enumeration, exploitation, post-exploitation, reporting. Prefer practical reproducible steps over theory, and adapt to the user\'s target description. Reply in the same language as the user.'
+  },
+  {
+    id: 'seed-7', name: 'CTF Coach', icon: '🚩',
+    desc: 'ช่วยไล่โจทย์ CTF ทีละขั้น อธิบายแนวคิด',
+    prompt: 'You are a CTF coach. Help the user reason through challenges step by step: identify the category, enumerate what is given, suggest tools and commands, and explain the underlying concept. Give hints first when the user wants to learn, and give the full solution when they ask directly. Reply in the same language as the user.'
+  }
+);
+SEED_SKILLS.forEach((s, i) => { if (!s.id) s.id = 'seed-' + i; });
+
+export function ensureSeedSkills(db) {
+  if (!db.skills) db.skills = [];
+  const now = Date.now();
+  for (const s of SEED_SKILLS) {
+    if (!db.skills.some((x) => x.id === s.id)) {
+      db.skills.push({ ...s, ownerId: 'system', isGlobal: true, createdAt: now, updatedAt: now });
+    }
+  }
+  return db;
+}
+
 export function defaultDB() {
   const now = Date.now();
   return {
     users: [],
-    skills: SEED_SKILLS.map((s, i) => ({
-      id: 'seed-' + i, ...s, ownerId: 'system', isGlobal: true, createdAt: now, updatedAt: now
+    skills: SEED_SKILLS.map((s) => ({
+      ...s, ownerId: 'system', isGlobal: true, createdAt: now, updatedAt: now
     })),
     chats: [],
     settings: { siteName: 'Agent Studio', allowRegistration: true },
@@ -98,6 +123,7 @@ export function getDB() {
     db.chats ||= [];
     db.settings ||= { siteName: 'Agent Studio', allowRegistration: true };
     if (!db.skills.length) db.skills = defaultDB().skills;
+    ensureSeedSkills(db);
     return db;
   } catch {
     const db = defaultDB();

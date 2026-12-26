@@ -7,14 +7,24 @@
 
 | ส่วน | รายละเอียด |
 |---|---|
-| สมัครสมาชิก / ล็อกอิน | รหัสผ่านเก็บเป็น PBKDF2-SHA256 (150k รอบ) + salt, session อายุ 7 วัน |
+| Landing page | หน้าแรกแบบเว็บ SaaS — hero, ฟีเจอร์, พรีวิว toolkit, ส่วน "ไม่มีการกรอง", FAQ, ปุ่มเข้าใช้งาน |
+| สมัครสมาชิก / ล็อกอิน | รหัสผ่านเก็บเป็น PBKDF2-SHA256 (150k รอบ) + salt, session อายุ 7 วัน (ผ่าน modal บน landing) |
 | แอดมิน | ผู้สมัครคนแรกของเว็บกลายเป็นแอดมินอัตโนมัติ — จัดการผู้ใช้ (ตั้งแอดมิน / ระงับ / ตั้งรหัสผ่านใหม่ / ลบ), ดูสถิติ, ตั้งชื่อเว็บ, เปิด-ปิดรับสมัคร |
 | โปรไฟล์ | เปลี่ยนชื่อ, ไบโอ, อวาตาร์ (emoji + สี), เปลี่ยนรหัสผ่าน |
-| สกิล | สร้าง/แก้ไข/ลบชุด system prompt, สกิลสาธารณะ (แอดมินตั้งได้) + สกิลส่วนตัว, มีสกิลเริ่มต้น 6 ตัว |
+| สกิล | สร้าง/แก้ไข/ลบชุด system prompt, สกิลสาธารณะ (แอดมินตั้งได้) + สกิลส่วนตัว, seed 8 ตัว (รวม Pentest Assistant, CTF Coach) |
+| Pentest Toolkit | 63 เครื่องมือใน 8 หมวด (Recon, Web, Exploitation, AD, Network, Cloud, Blue Team, Resources) — คำสั่งพร้อมคัดลอก, ค้นหา, กรองหมวด, ปุ่ม "ถาม AI เกี่ยวกับ tool นี้" |
 | แชทเอเจนต์ | เลือกสกิล + โมเดล, streaming คำตอบ, เก็บประวัติแชท, markdown + code block |
 | รันโค้ด | JavaScript runner (console.log จับผลลัพธ์) และ HTML preview — รันใน `<iframe sandbox="allow-scripts">` แยก origin |
 | รันโค้ดจากคำตอบ | ปุ่ม **▶ รัน** บน code block ภาษา JS ในข้อความของเอเจนต์ กดแล้วเห็นผลลัพธ์ใต้บล็อกทันที |
 | ตั้งค่า AI (BYOK) | OpenRouter / OpenAI-compatible / Google Gemini / Anthropic — คีย์เก็บใน `localStorage` ของผู้ใช้ ส่งตรงไปผู้ให้บริการ |
+
+## เรื่อง "ไม่มีการกรอง"
+
+- ตัวเว็บเป็นไคลเอนต์ล้วน: ไม่มีการกรอง/แก้ไขคำตอบ และ **ไม่มีชุด prompt สำเร็จรูปที่บังคับทิศทางโมเดล**
+- สกิลทุกอันคือ system prompt ที่ผู้ใช้เขียนเอง แก้ได้ตลอด
+- เลือกผู้ให้บริการ/โมเดลเองได้ รวมถึงโมเดล open-weight ผ่าน OpenRouter (พิมพ์ชื่อโมเดลเองได้)
+- ข้อความส่งตรงจากเบราว์เซอร์ไปยังผู้ให้บริการที่ผู้ใช้เลือก — ไม่มี backend กลางให้เก็บ log
+- สิ่งที่โมเดลตอบเป็นไปตามนโยบายของผู้ให้บริการและ system prompt ของผู้ใช้
 
 ## ใช้งานบน GitHub Pages
 
@@ -36,7 +46,8 @@ assets/store.js       localStorage DB, PBKDF2, session, ค่าเริ่ม
 assets/agent.js       streaming client ของ 4 ผู้ให้บริการ
 assets/markdown.js    markdown renderer + code block + ปุ่มรัน
 assets/sandbox.js     ตัวรัน JS/HTML ใน iframe sandbox
-assets/app.js         UI logic ทั้งหมด (auth, chat, skills, runner, profile, admin)
+assets/toolkit.js     ข้อมูลเครื่องมือ Pentest 63 รายการ (คำสั่ง + ลิงก์)
+assets/app.js         UI logic ทั้งหมด (landing, auth, chat, toolkit, skills, runner, profile, admin)
 .nojekyll             ให้ Pages เสิร์ฟไฟล์ตามจริง
 ```
 
